@@ -456,6 +456,28 @@ void nw_settings_defaults(NwSettings *s)
     SDL_zero(s->gpu);
     SDL_strlcpy(s->gpu, "auto", sizeof(s->gpu));
     nw_controls_defaults(&s->controls);
+#ifdef __PROSPERO__
+    /* The PS5 port plays as the PS2 game plus a chosen few NuWorld changes; every one is still a switch in the menu. */
+    s->subtitles = true;
+    s->hardware_speed = true;
+    s->retail_menu = false; /* NuWorld title menu */
+    s->movement = (NwMovement)NW_MOVEMENT_RETAIL;
+    s->air_indicator = false;
+    s->boss_health = true;
+    s->wombat = true;
+    s->hub_minigame = true;
+    s->long_time_names = false;
+    s->relic_spin = false;
+    s->camera_stability = 0;
+    s->hub_gem = false; /* a teaser gem that does nothing yet */
+    s->first_boss_cut = true;
+    s->vehicle_hints = true;
+    s->bug_fixes = true;
+    s->holiday = false;
+    s->discord = false;
+    s->updates = false;
+    /* Video keeps NuWorld's defaults (fill the screen, far draw distance); the PS2's look is a switch away. */
+#endif
 }
 
 bool nw_settings_equal(const NwSettings *a, const NwSettings *b)

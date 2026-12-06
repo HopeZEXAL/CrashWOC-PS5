@@ -557,6 +557,13 @@ static char *nw_game_argv[] = { nw_game_arg0, NULL };
 #define NW_LEVEL_CHECK_MS 600000
 #define NW_SETTINGS_SAVE_MS 1000       /* how long settings stay unchanged before they are saved */
 
+/* Debug switches on by default on a desktop, off on the PS5 (which starts as the PS2 game). */
+#ifdef __PROSPERO__
+#define NW_PS5_OFF false
+#else
+#define NW_PS5_OFF true
+#endif
+
 static const char *nw_run_level;
 static const char *nw_pad_script;
 static const char *nw_overlays[NW_VFS_OVERLAYS]; /* the later wins */
@@ -1208,6 +1215,10 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     SDL_GetCurrentTime(&started);
     /* Not for routes and recordings, which test runs use. */
     bool presence = !nw_pad_script && !nw_run_level;
+#ifdef __PROSPERO__
+    /* No Discord and no update check on the PS5: new versions come from the project's GitHub releases. */
+    presence = false;
+#endif
     NwSettings settings;
     nw_settings_defaults(&settings);
     nw_boot_settings(data_dir, &settings, false);
@@ -1228,7 +1239,9 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         nw_crash_dumps(NULL);
     }
     nw_crash_arm();
+#ifndef __PROSPERO__
     nw_update_cleanup(SDL_GetBasePath());
+#endif
     nw_platform_gl_debug(settings.gl_debug || nw_gl_debug_arg);
     if (SDL_strcmp(settings.gpu, "auto") != 0) {
         nw_gpu_prefer(settings.gpu);
@@ -1276,8 +1289,8 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
                                        .title_subtitles = settings.title_subtitles,
                                        .bug_fixes = settings.bug_fixes,
                                        .holiday = settings.holiday,
-                                       .boss_pics = true,
-                                       .level_previews = true });
+                                       .boss_pics = NW_PS5_OFF,
+                                       .level_previews = NW_PS5_OFF });
     }
     nw_wide_set(nw_video_start(&platform, &settings), settings.hud);
     nw_debug_panel("Settings", "Audio", nw_boot_audio, &settings, false);
@@ -1289,6 +1302,9 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     nw_debug_panel("Gameplay", "Camera", nw_boot_camera, &settings, false);
     nw_debug_toggle("Gameplay", "Air indicator", &settings.air_indicator);
     nw_debug_toggle("Gameplay", "Boss health", &settings.boss_health);
+#ifdef __PROSPERO__
+    nw_debug_toggle("Gameplay", "Warp Room teaser gem", &settings.hub_gem);
+#endif
     nw_debug_toggle("Gameplay", "Loading minigame in the hub", &settings.hub_minigame);
     nw_debug_toggle("Gameplay", "Time trial names of up to 8 letters", &settings.long_time_names);
     nw_debug_toggle("Gameplay", "Turning relic on time trial records", &settings.relic_spin);
@@ -1324,8 +1340,8 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     }
     nw_debug_panel("Debug", "Load Level", nw_boot_levels, NULL, false);
     nw_debug_panel("Debug", "Play Cutscene", nw_boot_cutscenes, NULL, false);
-    bool hitboxes = false, hitboxes_shown = false, boss_pics = true, boss_pics_shown = true;
-    bool level_previews = true, level_previews_shown = true;
+    bool hitboxes = false, hitboxes_shown = false, boss_pics = NW_PS5_OFF, boss_pics_shown = NW_PS5_OFF;
+    bool level_previews = NW_PS5_OFF, level_previews_shown = NW_PS5_OFF;
     if (!nw_run_retail()) {
         nw_debug_action("Debug", "Start Minigame", SDL_SCANCODE_UNKNOWN, nw_boot_minigame, NULL);
     }
@@ -1360,7 +1376,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     if (presence && !nw_discord_start(&(NwDiscordConfig){ .app_id = NW_DISCORD_APP_ID })) {
         nw_log_warn(NW_LOG_NET, "discord: %s", SDL_GetError());
     }
-    nw_discord_enable(settings.discord);
+    nw_discord_enable(settings.discord && presence);
     nw_update_enable(presence && settings.updates, nw_build_version);
     if (presence && !nw_run_retail()) {
         char *root = nw_data_root(data_dir);

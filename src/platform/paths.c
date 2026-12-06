@@ -15,6 +15,11 @@ static bool nw_paths_sep(char c)
 
 char *nw_paths_data_root(const char *base_dir, const char *pref_dir)
 {
+#ifdef __PROSPERO__
+    /* The PS5 title's folder is replaced by each update: settings, saves and the imported disc live in /data. */
+    (void)base_dir;
+    return SDL_strdup(pref_dir ? pref_dir : NW_PATHS_PS5_ROOT);
+#endif
     char *portable = NULL;
     if (base_dir && SDL_asprintf(&portable, "%s" NW_PATHS_PORTABLE, base_dir) >= 0) {
         bool found = SDL_GetPathInfo(portable, NULL);

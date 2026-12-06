@@ -764,6 +764,10 @@ void nw_title_menu_fixup(struct NUGCUTSCENE_s *def)
             }
         }
     }
+#if defined(__PROSPERO__) || defined(NW_PS2_TITLE)
+    /* The PS5 skips the logos to the PS2's own title: no NuWorld mark or vortex. */
+    return;
+#endif
     struct NUHGOBJ_s *obj = mark_model();
     struct nuanimdata2_s *motion = mark_motion_of(t->char_anim, flight);
     struct nuanimdata2_s *anim = NULL;

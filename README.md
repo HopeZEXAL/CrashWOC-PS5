@@ -1,37 +1,32 @@
-<p align="center">
-  <img src="assets/branding/nuworld-icon.svg" width="144" alt="NuWorld">
-</p>
-
-<h1 align="center">CrashWOC: NuWorld</h1>
+<h1 align="center">CrashWOC-PS5</h1>
 
 <p align="center">
-  A native PC port of <i>Crash Bandicoot: The Wrath of Cortex</i> (PS2)
+  <i>Crash Bandicoot: The Wrath of Cortex</i> (PS2), running natively on a jailbroken PlayStation 5
 </p>
 
 <p align="center">
-  <a href="#download">Download</a> ·
-  <a href="#first-startup">First startup</a> ·
-  <a href="#settings">Settings</a> ·
-  <a href="#movement-beta">Movement Beta</a> ·
-  <a href="#contributing">Contributing</a> ·
-  <a href="#building">Building</a> ·
-  <a href="https://discord.gg/kmCPpW4KvJ">Discord</a> ·
-  <a href="https://github.com/denzi-gh/crashwoc-decomp-ps2">Decompilation</a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/denzi-gh/crashwoc-nuworld/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fdenzi.dev%2Fapi%2Fdownloads%2Fdenzi-gh%2Fcrashwoc-nuworld&style=flat-square" alt="downloads"></a>
-  <a href="https://github.com/denzi-gh/crashwoc-nuworld/stargazers"><img src="https://img.shields.io/github/stars/denzi-gh/crashwoc-nuworld?style=flat-square&color=0084ff" alt="stars"></a>
-  <a href="https://github.com/denzi-gh/crashwoc-nuworld/releases/latest"><img src="https://img.shields.io/github/v/release/denzi-gh/crashwoc-nuworld?style=flat-square&label=release" alt="release"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0084ff?style=flat-square" alt="platform">
-  <a href="https://discord.gg/kmCPpW4KvJ"><img src="https://img.shields.io/badge/discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="discord"></a>
+  <a href="#installing">Installing</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="#whats-different-from-the-ps2">What's different</a> ·
+  <a href="#building-from-source">Building</a> ·
+  <a href="#credits">Credits</a>
 </p>
 
 ---
 
-NuWorld is not an emulator or a static recomp. It runs the game's own code, rebuilt from the
-[decompilation](https://github.com/denzi-gh/crashwoc-decomp-ps2), natively on PC. It contains no game data: you
-need your own copy of the game.
+> **Made with AI.** This port was "vibe-coded": nearly all of its PS5 code was written by Claude (Anthropic's AI
+> model). [HopeZEXAL](https://github.com/HopeZEXAL) directed it and tested it on a real PS5.
+
+This is a PS5 port of [CrashWOC: NuWorld](https://github.com/denzi-gh/crashwoc-nuworld), the native PC port of
+*The Wrath of Cortex* built from its [decompilation](https://github.com/denzi-gh/crashwoc-decomp-ps2). It is not an
+emulator: the game's own code, rebuilt from the decompilation, runs as a native PS5 app with its own home screen tile.
+
+The goal is the PS2 game as you remember it. NuWorld's additions are still here, each one a switch in the menu,
+but out of the box the game plays like the PS2 original, with a handful of fixes and extras on and a full-screen
+16:9 picture.
+
+**No game data is included.** You need a disc image of your own copy of the game, which the app imports on its
+first start.
 
 | Region | Release | Version | Serial |
 |---|---|---|---|
@@ -40,108 +35,136 @@ need your own copy of the game.
 | USA | Original | v1.00 | SLUS-20238 |
 | USA | Greatest Hits | v1.01 | SLUS-20238 |
 
-## Features
+This is a fan project. It is not made, endorsed or supported by Activision, Sony or Traveller's Tales. Crash
+Bandicoot is © Activision.
 
-- N. Hanced Movement for Crash, Coco and every vehicle, tunable in the game, or the original movement; profiles to
-  save and share your tuning
-- 60 Hz on every disc, any aspect ratio, frame interpolation, draw distance up to 400 %
-- Window, fullscreen and borderless, resolution scale, MSAA, enhanced gems and relics
-- Remappable gamepad and keyboard, rumble, button prompts
-- Autosave next to 100 manual slots, readable saves, import from and export to PCSX2 memory cards
-- Air indicator, boss health, camera stability, longer time trial names, the loading minigame in the hub
+## What you need
 
-## Download
+- A jailbroken PS5 that runs homebrew titles, with [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus)
+  and FTP access (ftpsrv or similar)
+- A disc image (`.iso`, or `.bin` with its `.cue`) of one of the discs above, made from your own copy
+- About 450 MB free on the console
 
-Get the latest build from [Releases](https://github.com/denzi-gh/crashwoc-nuworld/releases/latest).
+## Installing
 
-| Platform | Package | Start |
-|---|---|---|
-| Windows (x64) | `CrashWOC-NuWorld-v…-windows-x64.zip` | `NuWorld.exe` |
-| Linux (x86_64) | `CrashWOC-NuWorld-v…-linux-x86_64.tar.gz` | `./NuWorld` |
+1. Download the latest zip from this repository's [Releases](../../releases) page and unzip it.
+2. Copy the `PPSA52050` folder to `/data/homebrew/` on the PS5 over FTP, so that
+   `/data/homebrew/PPSA52050/eboot.bin` exists. ShadowMountPlus adds **Crash Bandicoot: The Wrath of Cortex** to
+   the home screen.
+3. Put your disc image in `/data/crashwoc-nuworld/import/` (make the folders if they aren't there), or at the top
+   of a USB drive plugged into the PS5.
+4. Start the game. The first time, it lists the disc images it found: pick yours and press Import. Every file is
+   checked against the known discs and copied to `/data/crashwoc-nuworld/disc/`. After that the game starts
+   straight away, and you can delete the disc image.
 
-- Windows: the exe is not signed, so Windows may warn about an unrecognised app: *More info*, then *Run anyway*.
-- Linux: needs glibc 2.35 or newer (Ubuntu 22.04 or later) and OpenGL 3.3.
+Settings, saves and the log are in `/data/crashwoc-nuworld/`. If something goes wrong, `nuworld.log` there is the
+first thing to look at, and the thing to attach to a bug report.
 
-## First startup
+### Updating
 
-On the first start NuWorld asks for your disc image (`.iso`, or `.bin`/`.cue`), checks it and imports it. After that
-the game starts right away.
+Copy the new `PPSA52050` folder over the old one. Everything in `/data/crashwoc-nuworld/` (your saves, settings and
+imported disc) stays. If the home screen still shows old art or an old name, uninstall the title and install it
+again: your data is not touched.
 
-### Data folder
+## Controls
 
-Settings (`settings.toml`), saves, screenshots and the log (`nuworld.log`) are kept in
+The DualSense works as the PS2 pad. Clicking the touchpad is **SELECT**.
 
-| | |
+**L3 + R3** (both sticks pressed in) opens the settings menu at any time:
+
+| Button | In the menu |
 |---|---|
-| Windows | `%APPDATA%\crashwoc-nuworld\` |
-| Linux | `~/.local/share/crashwoc-nuworld/` (`$XDG_DATA_HOME`) |
+| D-pad | Move |
+| ✕ | Choose, open a list, change a value |
+| ○ | Back: closes a list or submenu, then the open window, then the menu itself |
+| L3 + R3 | Close the menu |
+| Hold □ + L1 / R1 | Switch between open windows |
 
-## Settings
+Settings save by themselves a second after you change them.
 
-| Key | |
-|---|---|
-| F1 | Menu: settings, gameplay, saves, N. Hanced Movement, help |
-| F2 | Crash's movement (F3 to F10: Coco and the vehicles) |
-| F11 | Fullscreen |
-| F12 | Screenshot |
-| Ctrl+V | Apply a copied movement profile |
+## What's different from the PS2
 
-Changes are saved to `settings.toml`.
+**On by default:**
 
-> [!NOTE]
-> The settings menu is a debug menu. Proper in-game settings screens come with v1.0.
+- The logos and intro are skipped: the game starts at the PS2 title screen
+- Full-screen 16:9 picture, 400 % draw distance, lighter fog, no distance blur or heat haze, enhanced gems and
+  relics, frame interpolation (NuWorld's video defaults)
+- Fixes for PS2 bugs (a body slam that starts on the ground, missed exit portals while sliding, invisible spots in
+  Crashteroids and more)
+- Boss health bars
+- Aku Aku's cutscene after Warp Room 1's boss, which the PS2 never showed
+- Vehicle controls in a corner the first time a save rides each vehicle
+- The cut loading-screen minigame, playable with Crunch in the Warp Room
+- The WOMBAT save: a new game named WOMBAT starts with everything unlocked, as on GameCube and Xbox
+- Subtitles for cutscenes
 
-## Movement Beta
+**Off by default, one switch away:**
 
-Tune your movement and share it as a profile: F1 > N. Hanced Movement > Profiles.
+- PS2 video: 4:3, 100 % draw distance and fog, blur and haze (Video)
+- N. Hanced Movement for Crash, Coco and every vehicle, and camera stability (Gameplay)
+- Air indicator, turning relic on time trial records, 8-letter time trial names, holiday decorations, the Warp Room
+  teaser gem (Gameplay)
+- No disc or sound loading delays (the PS2's are copied by default)
+- The full intro with logos (Retail menu)
 
-<p align="center">
-  <img src="docs/images/movement-profiles.png" width="600" alt="The Profiles window">
-</p>
+PC-only features of NuWorld are left out: window and resolution options, Discord, and NuWorld's own updater. The
+PS5 build never connects to the internet.
 
-- **Save** and **Load** your own profiles, **Copy** or **Export** them to share.
-- **Copy** on a movement panel copies only that character.
-- **Ctrl+V** in the game applies a copied profile. A Coco profile changes only Coco.
-- **Drop** a profile file onto the window to import it.
+## Building from source
 
-<p align="center">
-  <img src="docs/images/movement-profiles-apply.png" width="373" alt="Apply a copied profile">
-  <img src="docs/images/movement-profiles-import.png" width="404" alt="Import a dropped profile">
-</p>
+The PS5 build uses Linux (or WSL) and these projects, built for the PS5 first:
 
-## Feedback
-
-Found a bug, or something about the movement feels wrong? Open an issue with one of the
-[forms](https://github.com/denzi-gh/crashwoc-nuworld/issues/new/choose) (Beta Feedback, Bug report, Crash / freeze, ...).
-In the game, F1 > Help opens them and copies your system info for the report. Updates are posted on
-[Discord](https://discord.gg/kmCPpW4KvJ).
-
-## Contributing
-
-Pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the setup, where a change goes
-and the rules for AI use. Everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md).
-
-## Building
-
-Needs Clang, CMake 3.25+, Ninja and Python 3.11+. Platform details are in [CONTRIBUTING.md](CONTRIBUTING.md#setup).
+- [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) with its native dependencies (`.deps/native`: the payload
+  SDK and RADV, the PS5 Vulkan driver). Set `PS5_VULKAN` to the checkout.
+- SDL 3.4 (release-3.4.16) with `ps5/patches/sdl3-ps5-drivers.patch` applied, built with this repository's
+  `ps5/cmake/ps5-title.cmake` toolchain and installed to a prefix
+- glslang (HLSL off), built with the same toolchain and installed to a prefix
+- [volk](https://github.com/zeux/volk) and
+  [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator) source trees
 
 ```sh
-git clone --recursive https://github.com/denzi-gh/crashwoc-nuworld.git
-cd crashwoc-nuworld
-cmake --preset release
-cmake --build --preset release
+export PS5_VULKAN=/path/to/PS5_Vulkan
+cmake -S . -B build/ps5 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE=ps5/cmake/ps5-title.cmake \
+  -DCMAKE_PREFIX_PATH=/path/to/sdl3-ps5 -DNUWORLD_SYSTEM_SDL3=ON -DNUWORLD_NWGL=ON \
+  -DNW_NWGL_GLSLANG_ROOT=/path/to/glslang-ps5 \
+  -DNW_NWGL_VULKAN_HEADERS=$PS5_VULKAN/.deps/native/radv-release/include \
+  -DNW_NWGL_VOLK=/path/to/volk -DNW_NWGL_VMA=/path/to/VulkanMemoryAllocator/include
+cmake --build build/ps5
+ps5/title/make_title.sh build/ps5    # the title folder: build/ps5/dist/PPSA52050
 ```
+
+The release build uses `-O2`: clang 18's optimizer crashes on the decompilation's `terrain.c` at `-O3` for this
+target.
+
+### What the port adds to NuWorld
+
+| Path | What it is |
+|---|---|
+| `ps5/nwgl/` | NWGL: the OpenGL 3.3 subset NuWorld draws with, implemented on Vulkan 1.3 (RADV on the PS5) |
+| `ps5/cmake/` | The PS5 toolchain for CMake |
+| `ps5/title/` | Linking, signing and packaging the title; its home screen art and `param.json` |
+| `ps5/patches/` | SDL 3's PS5 video, audio and DualSense drivers |
+| `src/` | PS5 changes inside NuWorld, each marked `__PROSPERO__`: paths, defaults, the disc import screen, menus, the debug menu on a gamepad |
+
+NWGL also builds on Linux (`-DNUWORLD_NWGL=ON` without the toolchain), so the renderer can be tested on a desktop
+against NuWorld's normal OpenGL output.
+
+NuWorld's own README, for the PC version, is [README-NuWorld.md](README-NuWorld.md).
 
 ## Credits
 
-- [Kenney](https://kenney.nl) Input Prompts (CC0)
-- Atkinson Hyperlegible (SIL OFL)
-- [SDL3](https://libsdl.org)
-- [Dear ImGui](https://github.com/ocornut/imgui)
-- SPU2 interpolation table and reverb filter from [PCSX2](https://pcsx2.net)
+- **CrashWOC: NuWorld** and its **decompilation**: denzi-gh and contributors (GPL-3.0)
+- **PS5_Vulkan**, **PS5_Mesa** and **PS5_PayloadSDK**: Mihawk-99, on ps5-payload-dev's SDK by John Törnblom
+- **SDL 3**: Sam Lantinga and contributors; its PS5 drivers adapted from ps5-payload-dev's SDL 2 port
+- **glslang** (Khronos Group), **volk** (Arseny Kapoulkine), **Vulkan Memory Allocator** (AMD),
+  **Dear ImGui** (Omar Cornut)
+- **ShadowMountPlus** (drakmor), which puts the title on the home screen
+- Home screen art: the game's cover art and logo, © Activision
+
+The full list, with every licence, is in `ps5/title/CREDITS.txt` and the `licenses` folder of each release.
 
 ## License
 
-GPL-3.0, see [LICENSE](LICENSE).
-
-NuWorld is a fan project. It is not affiliated with or endorsed by Activision or Traveller's Tales.
+GPL-3.0, as NuWorld: see [LICENSE](LICENSE). The PS5 code written for this port (NWGL, the packaging and the
+changes under `src/`) is GPL-3.0 too.

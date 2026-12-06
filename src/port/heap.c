@@ -141,9 +141,8 @@ void nw_heap_side_gpu(NwHeapSide *side, NwGpuOp free, void *obj)
     nw_heap_ngpu++;
 }
 
-static void nw_heap_side_free(size_t i)
+static void nw_heap_side_destroy(NwHeapSide *side)
 {
-    NwHeapSide *side = nw_heap_live[i];
     for (size_t g = 0; g < side->ngpu; g++) {
         nw_gpu_queue(side->gpu[g].free, side->gpu[g].obj);
     }
@@ -156,8 +155,34 @@ static void nw_heap_side_free(size_t i)
     SDL_free(side->gpu);
     nw_heap_ngpu -= side->ngpu;
     SDL_free(side);
+}
+
+static void nw_heap_side_free(size_t i)
+{
+    NwHeapSide *side = nw_heap_live[i];
     nw_heap_live[i] = nw_heap_live[--nw_heap_nlive];
     nw_heap_stale = true;
+    nw_heap_side_destroy(side);
+}
+
+/* A side displaced by a load over its range can still be pointed at for a while: the game keeps
+ * CurTerr into the terrain's twin across the next scene load and writes through it
+ * (TerrainPlatformOldUpdate). Displaced sides wait in a short queue before they are freed. */
+#define NW_HEAP_RETIRED 8
+static NwHeapSide *nw_heap_retired[NW_HEAP_RETIRED];
+static size_t nw_heap_retire_next;
+
+static void nw_heap_side_retire(size_t i)
+{
+    NwHeapSide *side = nw_heap_live[i];
+    nw_heap_live[i] = nw_heap_live[--nw_heap_nlive];
+    nw_heap_stale = true;
+    NwHeapSide *old = nw_heap_retired[nw_heap_retire_next];
+    nw_heap_retired[nw_heap_retire_next] = side;
+    nw_heap_retire_next = (nw_heap_retire_next + 1) % NW_HEAP_RETIRED;
+    if (old) {
+        nw_heap_side_destroy(old);
+    }
 }
 
 void nw_heap_release(const void *host)
@@ -180,7 +205,7 @@ void nw_heap_side_own(NwHeapSide *side, const void *lo, const void *hi)
     for (size_t i = 0; i < nw_heap_nlive;) {
         NwHeapSide *other = nw_heap_live[i];
         if (other != side && other->lo < side->hi && side->lo < other->hi) {
-            nw_heap_side_free(i);
+            nw_heap_side_retire(i);
         } else {
             i++;
         }

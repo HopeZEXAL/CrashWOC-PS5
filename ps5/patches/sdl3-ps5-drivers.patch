@@ -1,0 +1,712 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0f2ff40..1cbcec9 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3695,6 +3695,21 @@ endif()
+ 
+ # config variables may contain generator expression, so we need to generate SDL_build_config.h in 2 steps:
+ # 1. replace all `#cmakedefine`'s and `@abc@`
++# PS5 (ps5-payload-sdk toolchain): sceAudioOut, scePad and a full-screen window, as the private drivers.
++if(PS5)
++  set(SDL_AUDIO_DRIVER_PRIVATE 1)
++  set(SDL_JOYSTICK_PRIVATE 1)
++  set(SDL_VIDEO_DRIVER_PRIVATE 1)
++  sdl_glob_sources(
++    "${SDL3_SOURCE_DIR}/src/audio/ps5/*.c"
++    "${SDL3_SOURCE_DIR}/src/joystick/ps5/*.c"
++    "${SDL3_SOURCE_DIR}/src/video/ps5/*.c")
++  sdl_compile_definitions(PRIVATE "SDL_PRIVATE_GAMEPAD_DEFINITIONS=")
++  set(HAVE_SDL_AUDIO TRUE)
++  set(HAVE_SDL_JOYSTICK TRUE)
++  set(HAVE_SDL_VIDEO TRUE)
++endif()
++
+ configure_file("${SDL3_SOURCE_DIR}/include/build_config/SDL_build_config.h.cmake"
+   "${SDL3_BINARY_DIR}/CMakeFiles/SDL_build_config.h.intermediate")
+ # 2. generate SDL_build_config.h in an build_type-dependent folder (which should be first in the include search path)
+diff --git a/src/audio/ps5/SDL_ps5audio.c b/src/audio/ps5/SDL_ps5audio.c
+new file mode 100644
+index 0000000..c59f25c
+--- /dev/null
++++ b/src/audio/ps5/SDL_ps5audio.c
+@@ -0,0 +1,122 @@
++/*
++  Simple DirectMedia Layer
++  PS5 audio output (sceAudioOut), as SDL's private audio driver.
++  Adapted from ps5-payload-dev's SDL 2 driver for SDL 3.
++
++  This software is provided 'as-is', without any express or implied
++  warranty. See LICENSE.txt in the SDL source tree for the zlib licence.
++*/
++#include "SDL_internal.h"
++
++#ifdef SDL_AUDIO_DRIVER_PRIVATE
++
++#include "../SDL_sysaudio.h"
++
++#define PS5_AUDIO_PORT_MAIN 0
++#define PS5_AUDIO_S16_MONO 0
++#define PS5_AUDIO_S16_STEREO 1
++#define PS5_AUDIO_F32_MONO 3
++#define PS5_AUDIO_F32_STEREO 4
++#define PS5_USER_SYSTEM 0xFF
++
++int32_t sceAudioOutInit(void);
++int32_t sceAudioOutOpen(int32_t userId, int32_t type, int32_t index, uint32_t len, uint32_t freq, uint32_t param);
++int32_t sceAudioOutOutput(int32_t handle, const void *p);
++int32_t sceAudioOutClose(int32_t handle);
++
++struct SDL_PrivateAudioData
++{
++    int32_t handle;
++    Uint8 *mixbuf;
++};
++
++static bool PS5AUDIO_OpenDevice(SDL_AudioDevice *device)
++{
++    Uint32 fmt;
++
++    if (device->recording) {
++        return SDL_SetError("ps5: no recording");
++    }
++    device->hidden = (struct SDL_PrivateAudioData *)SDL_calloc(1, sizeof(*device->hidden));
++    if (!device->hidden) {
++        return false;
++    }
++    device->spec.freq = 48000;
++    device->spec.channels = device->spec.channels == 1 ? 1 : 2;
++    device->spec.format = SDL_AUDIO_ISFLOAT(device->spec.format) ? SDL_AUDIO_F32LE : SDL_AUDIO_S16LE;
++    /* sceAudioOut takes 256 to 2048 frames a block, in steps of 256. */
++    device->sample_frames = 512;
++    if (device->spec.format == SDL_AUDIO_F32LE) {
++        fmt = device->spec.channels == 1 ? PS5_AUDIO_F32_MONO : PS5_AUDIO_F32_STEREO;
++    } else {
++        fmt = device->spec.channels == 1 ? PS5_AUDIO_S16_MONO : PS5_AUDIO_S16_STEREO;
++    }
++    SDL_UpdatedAudioDeviceFormat(device);
++
++    device->hidden->handle = sceAudioOutOpen(PS5_USER_SYSTEM, PS5_AUDIO_PORT_MAIN, 0,
++                                             (uint32_t)device->sample_frames, 48000, fmt);
++    if (device->hidden->handle < 1) {
++        return SDL_SetError("sceAudioOutOpen: 0x%x", (unsigned)device->hidden->handle);
++    }
++    device->hidden->mixbuf = (Uint8 *)SDL_aligned_alloc(64, device->buffer_size);
++    if (!device->hidden->mixbuf) {
++        return false;
++    }
++    SDL_memset(device->hidden->mixbuf, device->silence_value, device->buffer_size);
++    return true;
++}
++
++static bool PS5AUDIO_PlayDevice(SDL_AudioDevice *device, const Uint8 *buffer, int buflen)
++{
++    /* Blocks until the port takes the block, which paces the audio thread. */
++    return sceAudioOutOutput(device->hidden->handle, buffer) >= 0;
++}
++
++static bool PS5AUDIO_WaitDevice(SDL_AudioDevice *device)
++{
++    return true; /* PlayDevice blocks */
++}
++
++static Uint8 *PS5AUDIO_GetDeviceBuf(SDL_AudioDevice *device, int *buffer_size)
++{
++    return device->hidden->mixbuf;
++}
++
++static void PS5AUDIO_CloseDevice(SDL_AudioDevice *device)
++{
++    if (device->hidden) {
++        if (device->hidden->handle > 0) {
++            sceAudioOutOutput(device->hidden->handle, NULL); /* drain */
++            sceAudioOutClose(device->hidden->handle);
++        }
++        SDL_aligned_free(device->hidden->mixbuf);
++        SDL_free(device->hidden);
++        device->hidden = NULL;
++    }
++}
++
++static bool PS5AUDIO_Init(SDL_AudioDriverImpl *impl)
++{
++    static bool initialized = false;
++    if (!initialized) {
++        int32_t r = sceAudioOutInit();
++        /* Already initialised by another part of the title is fine. */
++        if (r != 0 && r != (int32_t)0x8026000Eu) {
++            return false;
++        }
++        initialized = true;
++    }
++    impl->OpenDevice = PS5AUDIO_OpenDevice;
++    impl->PlayDevice = PS5AUDIO_PlayDevice;
++    impl->WaitDevice = PS5AUDIO_WaitDevice;
++    impl->GetDeviceBuf = PS5AUDIO_GetDeviceBuf;
++    impl->CloseDevice = PS5AUDIO_CloseDevice;
++    impl->OnlyHasDefaultPlaybackDevice = true;
++    return true;
++}
++
++AudioBootStrap PRIVATEAUDIO_bootstrap = {
++    "ps5", "PS5 audio driver", PS5AUDIO_Init, false, false
++};
++
++#endif
+diff --git a/src/joystick/ps5/SDL_ps5joystick.c b/src/joystick/ps5/SDL_ps5joystick.c
+new file mode 100644
+index 0000000..62ddab5
+--- /dev/null
++++ b/src/joystick/ps5/SDL_ps5joystick.c
+@@ -0,0 +1,424 @@
++/*
++  Simple DirectMedia Layer
++  PS5 controllers (scePad), as SDL's private joystick driver.
++  Adapted from ps5-payload-dev's SDL 2 driver for SDL 3.
++
++  This software is provided 'as-is', without any express or implied
++  warranty. See LICENSE.txt in the SDL source tree for the zlib licence.
++*/
++#include "SDL_internal.h"
++
++#ifdef SDL_JOYSTICK_PRIVATE
++
++#include "../SDL_sysjoystick.h"
++#include "../SDL_joystick_c.h"
++
++#define PS5_MAX_USERS 4
++#define PS5_PAD_PORT_STANDARD 0
++
++#define PS5_PAD_BUTTON_L3        0x0002
++#define PS5_PAD_BUTTON_R3        0x0004
++#define PS5_PAD_BUTTON_OPTIONS   0x0008
++#define PS5_PAD_BUTTON_UP        0x0010
++#define PS5_PAD_BUTTON_RIGHT     0x0020
++#define PS5_PAD_BUTTON_DOWN      0x0040
++#define PS5_PAD_BUTTON_LEFT      0x0080
++#define PS5_PAD_BUTTON_L2        0x0100
++#define PS5_PAD_BUTTON_R2        0x0200
++#define PS5_PAD_BUTTON_L1        0x0400
++#define PS5_PAD_BUTTON_R1        0x0800
++#define PS5_PAD_BUTTON_TRIANGLE  0x1000
++#define PS5_PAD_BUTTON_CIRCLE    0x2000
++#define PS5_PAD_BUTTON_CROSS     0x4000
++#define PS5_PAD_BUTTON_SQUARE    0x8000
++#define PS5_PAD_BUTTON_TOUCH_PAD 0x100000
++
++typedef struct PS5PadData
++{
++    uint32_t buttons;
++    uint8_t lx, ly, rx, ry;
++    uint8_t l2, r2;
++    uint16_t padding;
++    float quat[4];
++    float vel[3];
++    float acc[3];
++    uint8_t touch[24];
++    uint8_t connected;
++    uint64_t timestamp;
++    uint8_t ext[16];
++    uint8_t count;
++    uint8_t unknown[15];
++} PS5PadData;
++
++typedef struct { uint8_t r, g, b, a; } PS5PadColor;
++typedef struct { uint8_t large_motor, small_motor; } PS5PadVibration;
++
++int scePadInit(void);
++int scePadOpen(int user_id, int type, int index, void *param);
++int scePadGetHandle(int user_id, int type, int index);
++int scePadReadState(int handle, PS5PadData *data);
++int scePadSetLightBar(int handle, const PS5PadColor *color);
++int scePadSetVibrationMode(int handle, int mode);
++int scePadSetVibration(int handle, const PS5PadVibration *vib);
++int scePadClose(int handle);
++int sceUserServiceInitialize(void *);
++int sceUserServiceGetLoginUserIdList(int userId[4]);
++int sceUserServiceGetUserName(int userId, char *name, size_t size);
++
++enum { AX_LX, AX_LY, AX_RX, AX_RY, AX_L2, AX_R2, AX_COUNT };
++
++/* Button indices, in the order of the mapping below. */
++static const uint32_t ps5_buttons[] = {
++    PS5_PAD_BUTTON_CROSS, PS5_PAD_BUTTON_CIRCLE, PS5_PAD_BUTTON_SQUARE, PS5_PAD_BUTTON_TRIANGLE,
++    PS5_PAD_BUTTON_TOUCH_PAD, /* Select on a PS2: the touchpad click, as other PS5 ports */
++    PS5_PAD_BUTTON_OPTIONS,
++    PS5_PAD_BUTTON_L3, PS5_PAD_BUTTON_R3, PS5_PAD_BUTTON_L1, PS5_PAD_BUTTON_R1,
++    PS5_PAD_BUTTON_UP, PS5_PAD_BUTTON_DOWN, PS5_PAD_BUTTON_LEFT, PS5_PAD_BUTTON_RIGHT,
++};
++
++typedef struct PS5Pad
++{
++    int user_id;
++    int handle;
++    SDL_JoystickID instance_id; /* 0: no pad in this slot */
++    char name[64];
++    PS5PadData last;
++} PS5Pad;
++
++static PS5Pad ps5_pads[PS5_MAX_USERS];
++
++static Sint16 ps5_axis(uint8_t v)
++{
++    int s = ((int)v - 128) * 256 + ((int)v - 128);
++    return (Sint16)SDL_clamp(s, -32768, 32767);
++}
++
++static Sint16 ps5_trigger(uint8_t v)
++{
++    /* SDL's gamepad layer maps the full axis range onto 0..32767. */
++    return (Sint16)SDL_clamp((int)v * 257 - 32768, -32768, 32767);
++}
++
++static PS5Pad *ps5_at(int device_index)
++{
++    int n = 0;
++    for (int i = 0; i < PS5_MAX_USERS; i++) {
++        if (ps5_pads[i].instance_id == 0) {
++            continue;
++        }
++        if (n++ == device_index) {
++            return &ps5_pads[i];
++        }
++    }
++    return NULL;
++}
++
++static PS5Pad *ps5_of(SDL_Joystick *joystick)
++{
++    for (int i = 0; i < PS5_MAX_USERS; i++) {
++        if (ps5_pads[i].instance_id != 0 && ps5_pads[i].instance_id == joystick->instance_id) {
++            return &ps5_pads[i];
++        }
++    }
++    return NULL;
++}
++
++static void PS5_JoystickDetect(void)
++{
++    int ids[PS5_MAX_USERS];
++    int err = sceUserServiceGetLoginUserIdList(ids);
++    if (err != 0) {
++        static bool logged;
++        if (!logged) {
++            SDL_Log("ps5 pad: sceUserServiceGetLoginUserIdList failed: 0x%08x", (unsigned)err);
++            logged = true;
++        }
++        return;
++    }
++    for (int i = 0; i < PS5_MAX_USERS; i++) {
++        PS5Pad *p = &ps5_pads[i];
++        if (ids[i] == p->user_id) {
++            continue;
++        }
++        if (p->instance_id != 0) {
++            SDL_PrivateJoystickRemoved(p->instance_id);
++            if (p->handle >= 0) {
++                scePadClose(p->handle);
++            }
++            p->instance_id = 0;
++            p->handle = -1;
++        }
++        p->user_id = ids[i];
++        if (ids[i] != -1) {
++            SDL_zero(p->last);
++            p->last.lx = p->last.ly = p->last.rx = p->last.ry = 128;
++            if (sceUserServiceGetUserName(ids[i], p->name, sizeof(p->name)) != 0 || !p->name[0]) {
++                SDL_snprintf(p->name, sizeof(p->name), "DualSense %d", i + 1);
++            }
++            p->instance_id = SDL_GetNextObjectID();
++            SDL_Log("ps5 pad: user 0x%x logged in (%s)", (unsigned)ids[i], p->name);
++            SDL_PrivateJoystickAdded(p->instance_id);
++        }
++    }
++}
++
++static bool PS5_JoystickInit(void)
++{
++    int err;
++    for (int i = 0; i < PS5_MAX_USERS; i++) {
++        ps5_pads[i].user_id = -1;
++        ps5_pads[i].handle = -1;
++        ps5_pads[i].instance_id = 0;
++    }
++    err = sceUserServiceInitialize(NULL);
++    if (err != 0 && (unsigned)err != 0x80960003u) {
++        SDL_Log("ps5 pad: sceUserServiceInitialize: 0x%08x", (unsigned)err);
++    }
++    /* Already initialised by another part of the title is not fatal: the pads may still open. */
++    err = scePadInit();
++    SDL_Log("ps5 pad: scePadInit: 0x%08x", (unsigned)err);
++    PS5_JoystickDetect();
++    return true;
++}
++
++static int PS5_JoystickGetCount(void)
++{
++    int n = 0;
++    for (int i = 0; i < PS5_MAX_USERS; i++) {
++        n += ps5_pads[i].instance_id != 0;
++    }
++    return n;
++}
++
++static bool PS5_JoystickIsDevicePresent(Uint16 vendor_id, Uint16 product_id, Uint16 version, const char *name)
++{
++    return false;
++}
++
++static const char *PS5_JoystickGetDeviceName(int device_index)
++{
++    PS5Pad *p = ps5_at(device_index);
++    return p ? p->name : NULL;
++}
++
++static const char *PS5_JoystickGetDevicePath(int device_index)
++{
++    return NULL;
++}
++
++static int PS5_JoystickGetDeviceSteamVirtualGamepadSlot(int device_index)
++{
++    return -1;
++}
++
++static int PS5_JoystickGetDevicePlayerIndex(int device_index)
++{
++    PS5Pad *p = ps5_at(device_index);
++    return p ? (int)(p - ps5_pads) : -1;
++}
++
++static void PS5_JoystickSetDevicePlayerIndex(int device_index, int player_index)
++{
++}
++
++static SDL_GUID PS5_JoystickGetDeviceGUID(int device_index)
++{
++    /* A DualSense's USB IDs, so SDL reports a PS5 gamepad (and its button labels). */
++    return SDL_CreateJoystickGUID(SDL_HARDWARE_BUS_USB, 0x054c, 0x0ce6, 0, NULL, "DualSense Wireless Controller",
++                                  0, 0);
++}
++
++static SDL_JoystickID PS5_JoystickGetDeviceInstanceID(int device_index)
++{
++    PS5Pad *p = ps5_at(device_index);
++    return p ? p->instance_id : 0;
++}
++
++static bool PS5_JoystickOpen(SDL_Joystick *joystick, int device_index)
++{
++    PS5Pad *p = ps5_at(device_index);
++    if (!p) {
++        return SDL_SetError("ps5: no pad at %d", device_index);
++    }
++    if (p->handle < 0) {
++        p->handle = scePadOpen(p->user_id, PS5_PAD_PORT_STANDARD, 0, NULL);
++        if (p->handle < 0) {
++            /* Opened before (by this title or the system): use that handle. */
++            int h = scePadGetHandle(p->user_id, PS5_PAD_PORT_STANDARD, 0);
++            SDL_Log("ps5 pad: scePadOpen(user 0x%x) failed: 0x%08x, scePadGetHandle: %d", (unsigned)p->user_id,
++                    (unsigned)p->handle, h);
++            p->handle = h >= 0 ? h : p->handle;
++        }
++        if (p->handle < 0) {
++            int h = p->handle;
++            p->handle = -1;
++            return SDL_SetError("scePadOpen: 0x%08x", (unsigned)h);
++        }
++        scePadSetVibrationMode(p->handle, 1);
++        SDL_Log("ps5 pad: user 0x%x opened, handle %d", (unsigned)p->user_id, p->handle);
++    }
++    joystick->nbuttons = (int)SDL_arraysize(ps5_buttons);
++    joystick->naxes = AX_COUNT;
++    joystick->nhats = 0;
++    SDL_PropertiesID props = SDL_GetJoystickProperties(joystick);
++    SDL_SetBooleanProperty(props, SDL_PROP_JOYSTICK_CAP_RGB_LED_BOOLEAN, true);
++    SDL_SetBooleanProperty(props, SDL_PROP_JOYSTICK_CAP_RUMBLE_BOOLEAN, true);
++    return true;
++}
++
++static bool PS5_JoystickRumble(SDL_Joystick *joystick, Uint16 low, Uint16 high)
++{
++    PS5Pad *p = ps5_of(joystick);
++    PS5PadVibration v = { (uint8_t)(low >> 8), (uint8_t)(high >> 8) };
++    if (!p || p->handle < 0) {
++        return SDL_SetError("ps5: pad not open");
++    }
++    return scePadSetVibration(p->handle, &v) == 0 ? true : SDL_SetError("scePadSetVibration failed");
++}
++
++static bool PS5_JoystickRumbleTriggers(SDL_Joystick *joystick, Uint16 left, Uint16 right)
++{
++    return SDL_Unsupported();
++}
++
++static bool PS5_JoystickSetLED(SDL_Joystick *joystick, Uint8 r, Uint8 g, Uint8 b)
++{
++    PS5Pad *p = ps5_of(joystick);
++    PS5PadColor c = { r, g, b, 255 };
++    if (!p || p->handle < 0) {
++        return SDL_SetError("ps5: pad not open");
++    }
++    return scePadSetLightBar(p->handle, &c) == 0 ? true : SDL_SetError("scePadSetLightBar failed");
++}
++
++static bool PS5_JoystickSendEffect(SDL_Joystick *joystick, const void *data, int size)
++{
++    return SDL_Unsupported();
++}
++
++static bool PS5_JoystickSetSensorsEnabled(SDL_Joystick *joystick, bool enabled)
++{
++    return SDL_Unsupported();
++}
++
++static void PS5_JoystickUpdate(SDL_Joystick *joystick)
++{
++    PS5Pad *p = ps5_of(joystick);
++    PS5PadData d;
++    Uint64 now = SDL_GetTicksNS();
++    if (!p || p->handle < 0) {
++        return;
++    }
++    SDL_zero(d);
++    int err = scePadReadState(p->handle, &d);
++    if (err != 0) {
++        static bool logged;
++        if (!logged) {
++            SDL_Log("ps5 pad: scePadReadState(%d) failed: 0x%08x", p->handle, (unsigned)err);
++            logged = true;
++        }
++        return;
++    }
++    if (d.lx != p->last.lx) SDL_SendJoystickAxis(now, joystick, AX_LX, ps5_axis(d.lx));
++    if (d.ly != p->last.ly) SDL_SendJoystickAxis(now, joystick, AX_LY, ps5_axis(d.ly));
++    if (d.rx != p->last.rx) SDL_SendJoystickAxis(now, joystick, AX_RX, ps5_axis(d.rx));
++    if (d.ry != p->last.ry) SDL_SendJoystickAxis(now, joystick, AX_RY, ps5_axis(d.ry));
++    if (d.l2 != p->last.l2) SDL_SendJoystickAxis(now, joystick, AX_L2, ps5_trigger(d.l2));
++    if (d.r2 != p->last.r2) SDL_SendJoystickAxis(now, joystick, AX_R2, ps5_trigger(d.r2));
++    uint32_t changed = d.buttons ^ p->last.buttons;
++    for (int i = 0; changed && i < (int)SDL_arraysize(ps5_buttons); i++) {
++        if (changed & ps5_buttons[i]) {
++            SDL_SendJoystickButton(now, joystick, (Uint8)i, (d.buttons & ps5_buttons[i]) != 0);
++        }
++    }
++    p->last = d;
++}
++
++static void PS5_JoystickClose(SDL_Joystick *joystick)
++{
++    PS5Pad *p = ps5_of(joystick);
++    if (p && p->handle >= 0) {
++        PS5PadVibration off = { 0, 0 };
++        scePadSetVibration(p->handle, &off);
++        scePadClose(p->handle);
++        p->handle = -1;
++    }
++}
++
++static void PS5_JoystickQuit(void)
++{
++    for (int i = 0; i < PS5_MAX_USERS; i++) {
++        if (ps5_pads[i].handle >= 0) {
++            scePadClose(ps5_pads[i].handle);
++        }
++        ps5_pads[i].handle = -1;
++        ps5_pads[i].instance_id = 0;
++        ps5_pads[i].user_id = -1;
++    }
++}
++
++static void ps5_button(SDL_InputMapping *m, int i)
++{
++    m->kind = EMappingKind_Button;
++    m->target = (Uint8)i;
++}
++
++static void ps5_axis_map(SDL_InputMapping *m, int i)
++{
++    m->kind = EMappingKind_Axis;
++    m->target = (Uint8)i;
++}
++
++static bool PS5_JoystickGetGamepadMapping(int device_index, SDL_GamepadMapping *out)
++{
++    if (!ps5_at(device_index)) {
++        return false;
++    }
++    ps5_button(&out->a, 0);
++    ps5_button(&out->b, 1);
++    ps5_button(&out->x, 2);
++    ps5_button(&out->y, 3);
++    ps5_button(&out->back, 4);
++    ps5_button(&out->start, 5);
++    ps5_button(&out->leftstick, 6);
++    ps5_button(&out->rightstick, 7);
++    ps5_button(&out->leftshoulder, 8);
++    ps5_button(&out->rightshoulder, 9);
++    ps5_button(&out->dpup, 10);
++    ps5_button(&out->dpdown, 11);
++    ps5_button(&out->dpleft, 12);
++    ps5_button(&out->dpright, 13);
++    ps5_axis_map(&out->leftx, AX_LX);
++    ps5_axis_map(&out->lefty, AX_LY);
++    ps5_axis_map(&out->rightx, AX_RX);
++    ps5_axis_map(&out->righty, AX_RY);
++    ps5_axis_map(&out->lefttrigger, AX_L2);
++    ps5_axis_map(&out->righttrigger, AX_R2);
++    return true;
++}
++
++SDL_JoystickDriver SDL_PRIVATE_JoystickDriver = {
++    PS5_JoystickInit,
++    PS5_JoystickGetCount,
++    PS5_JoystickDetect,
++    PS5_JoystickIsDevicePresent,
++    PS5_JoystickGetDeviceName,
++    PS5_JoystickGetDevicePath,
++    PS5_JoystickGetDeviceSteamVirtualGamepadSlot,
++    PS5_JoystickGetDevicePlayerIndex,
++    PS5_JoystickSetDevicePlayerIndex,
++    PS5_JoystickGetDeviceGUID,
++    PS5_JoystickGetDeviceInstanceID,
++    PS5_JoystickOpen,
++    PS5_JoystickRumble,
++    PS5_JoystickRumbleTriggers,
++    PS5_JoystickSetLED,
++    PS5_JoystickSendEffect,
++    PS5_JoystickSetSensorsEnabled,
++    PS5_JoystickUpdate,
++    PS5_JoystickClose,
++    PS5_JoystickQuit,
++    PS5_JoystickGetGamepadMapping
++};
++
++#endif
+diff --git a/src/video/ps5/SDL_ps5video.c b/src/video/ps5/SDL_ps5video.c
+new file mode 100644
+index 0000000..e72144d
+--- /dev/null
++++ b/src/video/ps5/SDL_ps5video.c
+@@ -0,0 +1,122 @@
++/*
++  Simple DirectMedia Layer
++  PS5 video, as SDL's private video driver: one full-screen window on the TV. Drawing is the
++  application's own (Vulkan on VK_KHR_display); this driver gives SDL a display and a window.
++
++  This software is provided 'as-is', without any express or implied
++  warranty. See LICENSE.txt in the SDL source tree for the zlib licence.
++*/
++#include "SDL_internal.h"
++
++#ifdef SDL_VIDEO_DRIVER_PRIVATE
++
++#include "../SDL_sysvideo.h"
++#include "../../events/SDL_events_c.h"
++#include "../../events/SDL_keyboard_c.h"
++
++#define PS5_WIDTH 1920
++#define PS5_HEIGHT 1080
++
++/* The console's notification toast, as ps5-payload-dev's samples send it. */
++typedef struct PS5NotifyRequest
++{
++    char reserved[45];
++    char message[3075];
++} PS5NotifyRequest;
++
++int sceKernelSendNotificationRequest(int device, PS5NotifyRequest *req, size_t size, int blocking);
++
++/* Message boxes become notifications: the PS5 has no window to put a dialog in. */
++static bool PS5_ShowMessageBox(const SDL_MessageBoxData *data, int *button)
++{
++    PS5NotifyRequest req;
++    SDL_zero(req);
++    SDL_snprintf(req.message, sizeof(req.message), "%s%s%s", data->title ? data->title : "",
++                 data->title && data->message ? "\n" : "", data->message ? data->message : "");
++    sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
++    if (button) {
++        *button = data->numbuttons > 0 ? data->buttons[0].buttonID : 0;
++    }
++    return true;
++}
++
++static bool PS5_VideoInit(SDL_VideoDevice *_this)
++{
++    SDL_DisplayMode mode;
++    SDL_zero(mode);
++    mode.format = SDL_PIXELFORMAT_XRGB8888;
++    mode.w = PS5_WIDTH;
++    mode.h = PS5_HEIGHT;
++    mode.refresh_rate = 60.0f;
++    return SDL_AddBasicVideoDisplay(&mode) != 0;
++}
++
++static void PS5_VideoQuit(SDL_VideoDevice *_this)
++{
++}
++
++static void PS5_PumpEvents(SDL_VideoDevice *_this)
++{
++    /* Controllers are polled by the joystick driver. */
++}
++
++static bool PS5_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID props)
++{
++    window->x = window->y = 0;
++    window->w = window->windowed.w = PS5_WIDTH;
++    window->h = window->windowed.h = PS5_HEIGHT;
++    window->flags |= SDL_WINDOW_FULLSCREEN | SDL_WINDOW_INPUT_FOCUS;
++    SDL_SetKeyboardFocus(window);
++    return true;
++}
++
++static void PS5_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
++{
++    /* The TV's size, always. */
++    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, PS5_WIDTH, PS5_HEIGHT);
++}
++
++static bool PS5_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window *window)
++{
++    return true;
++}
++
++static SDL_FullscreenResult PS5_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window,
++                                                    SDL_VideoDisplay *display, SDL_FullscreenOp fullscreen)
++{
++    return SDL_FULLSCREEN_SUCCEEDED;
++}
++
++static void PS5_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
++{
++}
++
++static void PS5_DeleteDevice(SDL_VideoDevice *device)
++{
++    SDL_free(device);
++}
++
++static SDL_VideoDevice *PS5_CreateDevice(void)
++{
++    SDL_VideoDevice *device = (SDL_VideoDevice *)SDL_calloc(1, sizeof(SDL_VideoDevice));
++    if (!device) {
++        return NULL;
++    }
++    device->VideoInit = PS5_VideoInit;
++    device->VideoQuit = PS5_VideoQuit;
++    device->PumpEvents = PS5_PumpEvents;
++    device->CreateSDLWindow = PS5_CreateWindow;
++    device->SetWindowSize = PS5_SetWindowSize;
++    device->SetWindowPosition = PS5_SetWindowPosition;
++    device->SetWindowFullscreen = PS5_SetWindowFullscreen;
++    device->DestroyWindow = PS5_DestroyWindow;
++    device->free = PS5_DeleteDevice;
++    device->device_caps = VIDEO_DEVICE_CAPS_FULLSCREEN_ONLY;
++    return device;
++}
++
++VideoBootStrap PRIVATE_bootstrap = {
++    "ps5", "PS5 video driver", PS5_CreateDevice, PS5_ShowMessageBox, false
++};
++
++#endif

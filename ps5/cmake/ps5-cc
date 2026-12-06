@@ -1,0 +1,5 @@
+#!/bin/sh
+# C for a PS5 title: the payload SDK's headers and target, with the flags PS5_Vulkan's titles are built with.
+: "${PS5_VULKAN:?set PS5_VULKAN to the PS5_Vulkan checkout}"
+export PS5_PAYLOAD_SDK="${PS5_PAYLOAD_SDK:-$PS5_VULKAN/.deps/native/ps5-payload-sdk}"
+exec sh "$PS5_VULKAN/tooling/prospero-clang18" -D__PROSPERO__=1 "$@"

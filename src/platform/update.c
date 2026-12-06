@@ -119,6 +119,9 @@ static bool nw_update_writable(void)
 
 void nw_update_enable(bool on, const char *version)
 {
+#ifdef __PROSPERO__
+    on = false; /* the PS5 title never checks NuWorld's releases */
+#endif
     SDL_SetAtomicInt(&nw_update_on, on);
     if (!on || !SDL_CompareAndSwapAtomicInt(&nw_update_state, NW_UPDATE_IDLE, NW_UPDATE_CHECKING)) {
         return;

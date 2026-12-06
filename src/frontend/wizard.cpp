@@ -19,6 +19,7 @@ extern const size_t nw_beta_menu_png_size;
 }
 
 #define NW_WIZARD_RESCAN_MS 1000
+#define NW_WIZARD_USB 8
 #define NW_WIZARD_MARGIN 16.0f /* around the window, unscaled */
 #define NW_WIZARD_FEEDBACK_URL "https://github.com/denzi-gh/crashwoc-nuworld/issues/new?template=0-beta_feedback.yml"
 #define NW_WIZARD_DISCORD_URL "https://discord.gg/kmCPpW4KvJ"
@@ -42,6 +43,9 @@ struct NwWizard {
     char *image;
     bool had_disc;
     NwImageList list;
+#ifdef __PROSPERO__
+    NwImageList usb[NW_WIZARD_USB]; /* images at the root of /mnt/usb0 to usb7 */
+#endif
     Uint64 scanned;  /* SDL_GetTicks of the last scan, 0 = never */
     char notice[512];
     char error[512];
@@ -152,6 +156,11 @@ void nw_wizard_destroy(NwWizard *w)
     }
     nw_import_free(w->job);
     nw_import_list_free(&w->list);
+#ifdef __PROSPERO__
+    for (int i = 0; i < NW_WIZARD_USB; i++) {
+        nw_import_list_free(&w->usb[i]);
+    }
+#endif
     if (w->shot) {
         glDeleteTextures(1, &w->shot);
     }
@@ -224,6 +233,14 @@ static NwWizardResult nw_wizard_pick(NwWizard *w)
         if (!nw_import_scan(w->import_dir, &w->list)) {
             nw_log_warn(NW_LOG_APP, "cannot list %s: %s", w->import_dir, SDL_GetError());
         }
+#ifdef __PROSPERO__
+        for (int i = 0; i < NW_WIZARD_USB; i++) {
+            char dir[32];
+            SDL_snprintf(dir, sizeof(dir), "/mnt/usb%d/", i);
+            nw_import_list_free(&w->usb[i]);
+            nw_import_scan(dir, &w->usb[i]);
+        }
+#endif
         w->scanned = now ? now : 1;
     }
 
@@ -240,6 +257,15 @@ static NwWizardResult nw_wizard_pick(NwWizard *w)
         nw_wizard_wrapped(nw_wizard_warn, w->notice);
     }
 
+#ifdef __PROSPERO__
+    nw_wizard_heading("Disc image");
+    ImGui::TextWrapped("Copy the disc image into this folder on the PS5 (over FTP), or put it at the top of a USB "
+                       "drive, then pick it below.");
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+    ImGui::TextWrapped("%s", w->import_dir);
+    ImGui::PopStyleColor();
+
+#else
     nw_wizard_heading("Disc image");
     ImGui::BeginDisabled(!w->dialog_event);
     if (ImGui::Button("Choose file...")) {
@@ -260,6 +286,7 @@ static NwWizardResult nw_wizard_pick(NwWizard *w)
         nw_wizard_open_folder(w->import_dir);
     }
 
+#endif
     const ImGuiTableFlags table = ImGuiTableFlags_BordersOuter | ImGuiTableFlags_RowBg | ImGuiTableFlags_PadOuterX;
     if (ImGui::BeginTable("images", 2, table)) {
         ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch);
@@ -280,7 +307,28 @@ static NwWizardResult nw_wizard_pick(NwWizard *w)
             }
             ImGui::PopID();
         }
-        if (!w->list.count) {
+        size_t found = w->list.count;
+#ifdef __PROSPERO__
+        for (int u = 0; u < NW_WIZARD_USB; u++) {
+            for (size_t i = 0; i < w->usb[u].count; i++, found++) {
+                ImGui::PushID((int)(1000 + u * 100 + (int)i));
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextWrapped("USB %d: %s", u, w->usb[u].names[i]);
+                ImGui::TableNextColumn();
+                if (ImGui::Button("Import")) {
+                    char *path = NULL;
+                    if (SDL_asprintf(&path, "/mnt/usb%d/%s", u, w->usb[u].names[i]) >= 0) {
+                        nw_wizard_start(w, path);
+                        SDL_free(path);
+                    }
+                }
+                ImGui::PopID();
+            }
+        }
+#endif
+        if (!found) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
@@ -395,8 +443,14 @@ static NwWizardResult nw_wizard_welcome(NwWizard *w)
 
     nw_wizard_heading("Debug menu");
     ImGui::Bullet();
+#ifdef __PROSPERO__
+    ImGui::TextWrapped("Press L3 and R3 together (both sticks in) at any time to open the debug menu. Under Settings "
+                       "and Gameplay you also find video, audio, controls and camera, so you can set NuWorld up the "
+                       "way you like.");
+#else
     ImGui::TextWrapped("Press F1 at any time to open the debug menu. Under Settings and Gameplay you also find video, "
                        "audio, controls and camera, so you can set NuWorld up the way you like.");
+#endif
     ImGui::Bullet();
     ImGui::TextWrapped("The debug menu is only for the beta. The first release will have native menus.");
     ImGui::Bullet();

@@ -7,8 +7,15 @@
 #define NW_PATHS_APP "crashwoc-nuworld"
 #define NW_PATHS_PORTABLE "portable.txt"
 #define NW_PATHS_IMPORT "import"
+/* The data folder on the PS5. */
+#define NW_PATHS_PS5_ROOT "/data/" NW_PATHS_APP "/"
 #define NW_PATHS_SAVES "saves"
+#ifdef __PROSPERO__
+/* Not the earlier test builds' files: the PS5's own defaults start fresh. */
+#define NW_PATHS_SETTINGS "crashwoc-ps5.toml"
+#else
 #define NW_PATHS_SETTINGS "settings.toml"
+#endif
 #define NW_PATHS_PROFILES "profiles"
 #define NW_PATHS_LOG "nuworld.log"
 #define NW_PATHS_LOG_PREVIOUS "nuworld.previous.log"

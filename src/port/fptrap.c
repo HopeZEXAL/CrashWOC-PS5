@@ -83,6 +83,17 @@ static void nw_fp_trap_install(void)
 {
     AddVectoredExceptionHandler(1, nw_fp_trap);
 }
+#elif defined(__PROSPERO__)
+/* The PS5 has no FP trap reporting: NUWORLD_FP_TRAPS only unmasks the exceptions there. */
+static _Noreturn void nw_fp_stop(void)
+{
+    _Exit(3);
+}
+
+static void nw_fp_trap_install(void)
+{
+    (void)nw_fp_report;
+}
 #else
 #include <dlfcn.h>
 #include <signal.h>

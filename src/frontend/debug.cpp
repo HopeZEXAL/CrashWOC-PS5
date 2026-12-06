@@ -325,6 +325,19 @@ static void nw_debug_menu(const char *path, size_t len)
     }
 }
 
+#ifdef __PROSPERO__
+static bool nw_pad_focus;
+/* Circle backs out one step: it already closes a popup or ends an edit, so a window only closes on a press
+ * that found nothing of the kind open since the last frame. */
+static bool nw_pad_was_busy;
+
+static bool nw_pad_back(void)
+{
+    return !nw_pad_was_busy && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+           ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+}
+#endif
+
 static void nw_debug_panels(void)
 {
     const ImGuiViewport *vp = ImGui::GetMainViewport();
@@ -361,6 +374,12 @@ static void nw_debug_panels(void)
             item->fn(item->user);
             ImGui::PopItemWidth();
         }
+#ifdef __PROSPERO__
+        if (nw_pad_back()) {
+            item->open = false;
+            nw_pad_focus = true; /* back to the menu window */
+        }
+#endif
         ImGui::End();
     }
 }
@@ -368,6 +387,15 @@ static void nw_debug_panels(void)
 static void nw_debug_set_shown(bool shown)
 {
     nw_debug.shown = shown;
+#ifdef __PROSPERO__
+    nw_pad_focus = shown;
+    /* No mouse or keyboard on the PS5: the pad drives the menu while it is open. */
+    if (shown) {
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    } else {
+        ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+    }
+#endif
     ImGui::GetIO().ClearInputKeys();
     ImGui::GetIO().ClearInputMouse();
 }
@@ -421,6 +449,18 @@ bool nw_debug_event(const SDL_Event *e)
         }
         return true;
     }
+#ifdef __PROSPERO__
+    /* L3 and R3 together stand in for F1. */
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+        (e->gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK || e->gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+        SDL_Gamepad *pad = SDL_GetGamepadFromID(e->gbutton.which);
+        if (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_STICK) &&
+            SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+            nw_debug_set_shown(!nw_debug.shown);
+            return true;
+        }
+    }
+#endif
     for (uint32_t i = 0; e->type == SDL_EVENT_KEY_DOWN && i < nw_debug.nitems; i++) {
         NwDebugItem *item = &nw_debug.items[i];
         if (item->kind == NW_DEBUG_ACTION && item->key && item->key == e->key.scancode) {
@@ -460,6 +500,15 @@ bool nw_debug_event(const SDL_Event *e)
     }
 }
 
+bool nw_debug_wants_pad(void)
+{
+#ifdef __PROSPERO__
+    return nw_debug.init && nw_debug.shown;
+#else
+    return false;
+#endif
+}
+
 bool nw_debug_wants_keyboard(void)
 {
     return (nw_debug.shown || nw_debug.prompt) && ImGui::GetIO().WantCaptureKeyboard;
@@ -467,6 +516,12 @@ bool nw_debug_wants_keyboard(void)
 
 void nw_debug_show(bool shown)
 {
+#ifdef __PROSPERO__
+    if (nw_debug.init) {
+        nw_debug_set_shown(shown);
+        return;
+    }
+#endif
     nw_debug.shown = shown;
 }
 
@@ -495,7 +550,32 @@ void nw_debug_frame(void)
         return;
     }
     nw_ui_begin();
+#ifdef __PROSPERO__
+    /* A menu bar never takes gamepad focus, so on the PS5 the menus sit in a focused window instead. */
+    if (nw_debug.shown) {
+        if (nw_pad_focus) {
+            ImGui::SetNextWindowFocus();
+            nw_pad_focus = false;
+        }
+        const ImGuiViewport *vp = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - 16.0f, vp->WorkPos.y + 16.0f), ImGuiCond_Always,
+                                ImVec2(1.0f, 0.0f));
+        if (ImGui::Begin(NW_APP_NAME "###nw_pad_menu", NULL,
+                         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove)) {
+            ImGui::TextDisabled("%.0f fps  -  Circle or L3+R3 closes", ImGui::GetIO().Framerate);
+            ImGui::Separator();
+            nw_debug_menu("", 0);
+        }
+        bool back = nw_pad_back();
+        ImGui::End();
+        if (back) {
+            nw_debug_set_shown(false); /* Circle on the menu itself closes the debug menu */
+        }
+    }
+    if (false && ImGui::BeginMainMenuBar()) {
+#else
     if (nw_debug.shown && ImGui::BeginMainMenuBar()) {
+#endif
         char rate[32];
         SDL_snprintf(rate, sizeof(rate), "%.0f fps", ImGui::GetIO().Framerate);
         ImGui::TextDisabled(NW_APP_NAME);
@@ -510,5 +590,9 @@ void nw_debug_frame(void)
     if (nw_debug.prompt) {
         nw_debug_prompt_frame();
     }
+#ifdef __PROSPERO__
+    nw_pad_was_busy = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) ||
+                      ImGui::IsAnyItemActive();
+#endif
     nw_ui_end();
 }

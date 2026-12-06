@@ -61,6 +61,10 @@ static void nw_video_wide(const NwSettings *s, float shape)
 
 static void nw_video_autosize(float aspect)
 {
+#ifdef __PROSPERO__
+    (void)aspect;
+    return;
+#endif
     SDL_Window *window = nw_video.platform->window;
     int h = NW_VIDEO_AUTO_H, w = (int)((float)h * aspect + 0.5f);
     SDL_Rect usable;
@@ -77,6 +81,10 @@ static void nw_video_autosize(float aspect)
 
 static void nw_video_set(const NwSettings *s)
 {
+#ifdef __PROSPERO__
+    (void)s;
+    return;
+#endif
     if (s->window == NW_WINDOW_WINDOWED && s->resolution.w > 0) {
         nw_video.asked = s->resolution;
     }
@@ -141,7 +149,12 @@ static void nw_video_panel(void *user)
 {
     static const char *const windows[NW_WINDOW_MODES] = { "Windowed", "Borderless", "Fullscreen" };
     static const float aspects[] = { 0.0f, 4.0f / 3.0f, 16.0f / 9.0f, 16.0f / 10.0f, 21.0f / 9.0f, 32.0f / 9.0f };
-    static const char *const aspect_names[] = { "auto", "4:3", "16:9", "16:10", "21:9", "32:9" };
+#ifdef __PROSPERO__
+    static const char *const aspect_names[] = { "Fill screen (16:9)", "4:3 (PS2)",
+#else
+    static const char *const aspect_names[] = { "auto", "4:3",
+#endif
+                                                "16:9", "16:10", "21:9", "32:9" };
     static const float huds[] = { 0.0f, 16.0f / 9.0f, 4.0f / 3.0f };
     static const char *const hud_names[] = { "at the edges", "inside 16:9", "inside 4:3" };
     static const char *const vsyncs[NW_VSYNC_MODES] = { "Off", "On", "Adaptive" };
@@ -157,6 +170,7 @@ static void nw_video_panel(void *user)
     }
     int aspect = nw_video_index(s->aspect, aspects, (int)SDL_arraysize(aspects));
     int hud = nw_video_index(s->hud, huds, (int)SDL_arraysize(huds));
+#ifndef __PROSPERO__ /* the PS5 has one full-screen picture, always in step with the TV */
     if (nw_debug_combo("Window", &window, windows, NW_WINDOW_MODES)) {
         s->window = window;
     }
@@ -167,6 +181,9 @@ static void nw_video_panel(void *user)
     if (nw_video.vsync != s->vsync) {
         nw_debug_text("not supported here: %s", vsyncs[nw_video.vsync]);
     }
+#else
+    (void)window, (void)vsync, (void)windows, (void)vsyncs;
+#endif
     static const int rates[] = { 0, 60, 120, 240 };
     static char custom[16];
     const char *rate_names[5] = { "Display refresh", "60", "120", "240" };
@@ -292,7 +309,11 @@ float nw_video_start(NwPlatform *p, NwSettings *s)
     nw_video.fullscreen = s->window == NW_WINDOW_WINDOWED ? NW_WINDOW_BORDERLESS : s->window;
     nw_video_gpus(s->gpu);
     nw_debug_panel("Settings", "Video", nw_video_panel, s, false);
+#ifndef __PROSPERO__
     nw_debug_action("Settings", "Fullscreen", SDL_SCANCODE_F11, nw_video_toggle, s);
+#else
+    (void)nw_video_toggle;
+#endif
     float aspect = nw_video_aspect(s);
     nw_video.aspect = aspect;
     nw_video.hud = s->hud;

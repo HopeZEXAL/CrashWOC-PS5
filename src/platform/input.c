@@ -1,4 +1,5 @@
 #include "platform/input.h"
+#include "frontend/debug.h"
 
 #include "platform/prompts.h"
 #include "port/font3d.h"
@@ -307,7 +308,7 @@ void nw_input_poll(bool keyboard)
     nw_nameentry_set_pad(nw_input_pad != NULL);
     nw_input_text(naming && keyboard);
     nw_input_keyboard_on = keyboard;
-    if (nw_input_pad && !nw_input_listening) {
+    if (nw_input_pad && !nw_input_listening && !nw_debug_wants_pad()) {
         nw_input_gamepad(nw_input_pad, &nw_input_controls, &in);
         if (in.buttons || in.l2 || in.r2 || nw_input_stick_used(in.lx) || nw_input_stick_used(in.ly) ||
             nw_input_stick_used(in.rx) || nw_input_stick_used(in.ry)) {

@@ -1,0 +1,17 @@
+CrashWOC-PS5 is built on:
+
+- CrashWOC: NuWorld (denzi-gh and contributors), GPL-3.0
+- crashwoc-decomp-ps2, the decompilation it is built from (denzi-gh and contributors)
+- PS5_Vulkan (Mihawk-99): RADV for the PS5, the title tooling, libc.prx, GPL-3.0-or-later
+- PS5_Mesa (Mihawk-99): Mesa 26.2 with the PS5 winsys, MIT and others (licenses/Mesa)
+- PS5_PayloadSDK (Mihawk-99) on ps5-payload-dev's SDK (John Tornblom), GPL-3.0-or-later
+- SDL 3 (Sam Lantinga and contributors), zlib licence; its PS5 drivers adapted from
+  ps5-payload-dev's SDL 2 port
+- glslang (Khronos Group), BSD-3-Clause and others
+- volk (Arseny Kapoulkine), MIT
+- Vulkan Memory Allocator (AMD), MIT
+- Dear ImGui (Omar Cornut), MIT
+- Atkinson Hyperlegible (Braille Institute), SIL Open Font Licence
+
+NWGL (ps5/nwgl), the OpenGL-on-Vulkan layer NuWorld draws through on the PS5, and
+the PS5 port's other changes were written for this port and are GPL-3.0.

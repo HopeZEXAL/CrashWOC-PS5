@@ -207,6 +207,8 @@ static const char *nw_menu_desktop(void)
     return "WINDOWS";
 #elif defined(SDL_PLATFORM_MACOS)
     return "MACOS";
+#elif defined(__PROSPERO__) || defined(NW_PS2_TITLE)
+    return NULL; /* the PS5 keeps the PS2's title and pause menus: the PS button leaves the game */
 #elif defined(SDL_PLATFORM_LINUX) && !defined(SDL_PLATFORM_ANDROID)
     return "LINUX";
 #else
@@ -551,8 +553,10 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
         nw_menu_confirm(cursor, paused);
     } else if (cursor->menu == NW_MENU_UPDATE && (u32)Game.language < 6) {
         nw_menu_update_draw(cursor);
+#if !defined(__PROSPERO__) && !defined(NW_PS2_TITLE) /* the PS5 draws the PS2's title menu: no MODS (SOON) line */
     } else if (cursor->menu == 0 && (u32)Game.language < 6) {
         nw_menu_title(cursor, paused);
+#endif
     } else if (cursor->menu == 3 && nw_menu_has_quit(cursor) && (u32)Game.language < 6) {
         nw_menu_pause(cursor, paused);
     } else if (nw_nameentry_draw(cursor)) {
@@ -561,9 +565,13 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
         DrawMenu__retail(cursor, paused);
         nw_savemenu_draw(cursor);
     }
-    /* 0: title, 3 and 4: pause */
+    /* 0: title, 3 and 4: pause; the PS5 shows the PS2's screens without the NuWorld version */
+#if defined(__PROSPERO__) || defined(NW_PS2_TITLE)
+    if (false) {
+#else
     if (cursor->menu == 0 || cursor->menu == NW_MENU_QUIT_TITLE || cursor->menu == NW_MENU_UPDATE ||
         ((cursor->menu == 3 || cursor->menu == 4 || cursor->menu == NW_MENU_QUIT_PAUSE) && paused >= 25)) {
+#endif
         if (!id[0]) {
             SDL_snprintf(id, sizeof(id), "NUWORLD V%s", nw_build_name);
             for (char *c = id; *c; c++) {

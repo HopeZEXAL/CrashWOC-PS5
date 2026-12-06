@@ -43,8 +43,17 @@ static bool nw_display_exclusive(SDL_Window *window, NwResolution res, SDL_Displ
     return ok || SDL_GetClosestFullscreenDisplayMode(display, res.w, res.h, 0.0f, false, out);
 }
 
+#ifdef __PROSPERO__
+/* The PS5 draws one 1920x1080 picture on the TV: no window to move or size. */
+#define NW_PS5_SCREEN ((NwResolution){ 1920, 1080 })
+#endif
+
 bool nw_display_set_mode(SDL_Window *window, NwWindowMode mode, NwResolution res)
 {
+#ifdef __PROSPERO__
+    (void)window, (void)mode, (void)res;
+    return true;
+#endif
     SDL_DisplayMode exclusive;
     if (mode == NW_WINDOW_WINDOWED) {
         float d = SDL_GetWindowPixelDensity(window);
@@ -117,6 +126,10 @@ NwVsync nw_display_set_vsync(NwVsync vsync)
 
 NwResolution nw_display_fullscreen(SDL_Window *window, NwWindowMode mode, NwResolution res)
 {
+#ifdef __PROSPERO__
+    (void)window, (void)mode, (void)res;
+    return NW_PS5_SCREEN;
+#endif
     SDL_DisplayMode m;
     const SDL_DisplayMode *desktop = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window));
     if (mode == NW_WINDOW_FULLSCREEN && nw_display_exclusive(window, res, &m)) {
@@ -156,6 +169,12 @@ void nw_display_compose(SDL_Window *window)
 
 void nw_display_size(SDL_Window *window, int *w, int *h)
 {
+#ifdef __PROSPERO__
+    (void)window;
+    *w = NW_PS5_SCREEN.w;
+    *h = NW_PS5_SCREEN.h;
+    return;
+#endif
     SDL_GetWindowSizeInPixels(window, w, h);
 #ifdef _WIN32
     RECT m;

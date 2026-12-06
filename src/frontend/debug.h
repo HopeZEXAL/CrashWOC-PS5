@@ -18,6 +18,8 @@ void nw_debug_shutdown(void);
 /* True when the window should ignore the event. */
 bool nw_debug_event(const SDL_Event *e);
 bool nw_debug_wants_keyboard(void);
+/* The pad drives the open menu (PS5), so the game does not get it. */
+bool nw_debug_wants_pad(void);
 void nw_debug_show(bool shown);
 
 void nw_debug_frame(void);
