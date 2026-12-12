@@ -20,3 +20,13 @@
                  visible = 0;
              }
              mtx = ParticleChunkRenderStack[i].rotmtx;
+@@ -1698,7 +1700,8 @@ void Debris(s32 paused) {
+         }
+         if (cur.deb->delay == 0) {
+             dist = CameraEmitterDistance(&cur.deb->emitpos);
+-            if (cur.deb->active != 0 && info->cuton <= dist && dist <= info->cutoff
++            if (cur.deb->active != 0 && info->cuton <= dist
++                && dist <= NW_WIDE_SCALE(info->cutoff, cur.deb->instances != 0 ? nw_wide.draw : 1.0f)
+                 && (debris_render_group == 0 || cur.deb->group_id == 0 || cur.deb->group_id == debris_render_group)) {
+                 if (cur.deb->reqcount == 0) {
+                     DebReAlloc(cur.deb, info->debnum);

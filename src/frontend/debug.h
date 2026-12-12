@@ -30,6 +30,8 @@ typedef void (*NwDebugFn)(void *user);
 void nw_debug_panel(const char *menu, const char *title, NwDebugFn draw, void *user, bool open);
 void nw_debug_panel_key(const char *menu, const char *title, SDL_Scancode key, NwDebugFn draw, void *user);
 void nw_debug_toggle(const char *menu, const char *label, bool *value);
+/* A grey heading over the menu's next entries. */
+void nw_debug_section(const char *menu, const char *label);
 /* key (or SDL_SCANCODE_UNKNOWN) also works while the overlay is hidden. */
 void nw_debug_action(const char *menu, const char *label, SDL_Scancode key, NwDebugFn run, void *user);
 

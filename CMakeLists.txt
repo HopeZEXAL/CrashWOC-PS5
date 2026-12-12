@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(crashwoc-nuworld VERSION 0.11.2 LANGUAGES C CXX)
+project(crashwoc-nuworld VERSION 0.11.3 LANGUAGES C CXX)
 
 if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
   message(WARNING "${PROJECT_NAME} is built and tested with Clang (clang on Linux, CLANG64 on Windows).")
@@ -295,7 +295,7 @@ target_include_directories(nuworld_updater PUBLIC src)
 target_compile_options(nuworld_updater PRIVATE -Wall -Wextra)
 target_link_libraries(nuworld_updater PUBLIC nuworld_updater_deps nuworld_port nuworld_save nuworld_vfs)
 
-# The PS5 title updates through its builder, not in place.
+# The PS5 title has no in-place updater.
 if(NOT PS5)
 add_executable(nuworld-updater src/updater/main.cpp src/frontend/ui.cpp src/gfx/gl.c)
 set_target_properties(nuworld-updater PROPERTIES OUTPUT_NAME NuWorldUpdater)

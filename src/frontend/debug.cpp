@@ -11,12 +11,13 @@ extern "C" {
 #include "platform/paths.h"
 }
 
-#define NW_DEBUG_ITEMS 64
+#define NW_DEBUG_ITEMS 96
 
 typedef enum NwDebugKind {
     NW_DEBUG_PANEL,
     NW_DEBUG_TOGGLE,
     NW_DEBUG_ACTION,
+    NW_DEBUG_SECTION,
 } NwDebugKind;
 
 typedef struct NwDebugItem {
@@ -81,6 +82,11 @@ void nw_debug_toggle(const char *menu, const char *label, bool *value)
     if (item) {
         item->value = value;
     }
+}
+
+void nw_debug_section(const char *menu, const char *label)
+{
+    nw_debug_add(NW_DEBUG_SECTION, menu, label);
 }
 
 void nw_debug_action(const char *menu, const char *label, SDL_Scancode key, NwDebugFn run, void *user)
@@ -275,12 +281,10 @@ static bool nw_debug_under(const char *menu, const char *path, size_t len)
 
 static void nw_debug_menu_item(NwDebugItem *item)
 {
-    if (item->kind == NW_DEBUG_TOGGLE) {
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-        ImGui::PushStyleColor(ImGuiCol_Border, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    if (item->kind == NW_DEBUG_SECTION) {
+        ImGui::SeparatorText(item->label);
+    } else if (item->kind == NW_DEBUG_TOGGLE) {
         ImGui::Checkbox(item->label, item->value);
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar();
     } else if (item->kind == NW_DEBUG_PANEL) {
         char label[80];
         SDL_snprintf(label, sizeof(label), "%s...", item->label);
@@ -315,10 +319,7 @@ static void nw_debug_menu(const char *path, size_t len)
         if (!first) {
             continue;
         }
-        nw_ui_push_font(NW_UI_BOLD, 1.0f);
-        bool open = ImGui::BeginMenu(label);
-        nw_ui_pop_font();
-        if (open) {
+        if (ImGui::BeginMenu(label)) {
             nw_debug_menu(item->menu, sub);
             ImGui::EndMenu();
         }

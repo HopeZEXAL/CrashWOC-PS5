@@ -30,6 +30,10 @@ void ClockOff(void);
 #define NW_FIX_WEATHERING_LEVEL 0x1E
 #define NW_FIX_CRASH_LEGS 0xA8
 #define NW_FIX_MODELS 0x30
+#define NW_FIX_GAUNTLET_LEVEL 0x0A
+#define NW_FIX_GAUNTLET_POINT 31
+
+extern struct rail_s Rail[8];
 
 void NuHGobjEval(struct NUHGOBJ_s *hobj, int njanims, struct NUJOINTANIM_s *janim, struct numtx_s *mtx_array);
 void NuHGobjEvalAnim(struct NUHGOBJ_s *hobj, struct nuanimdata_s *animdata, float time, int njanims,
@@ -227,6 +231,20 @@ void nw_fix_slice_models_after(void)
     if (nw_fix_slice_anim) {
         nw_fix_slice_anim->levbits = nw_fix_slice_levbits;
         nw_fix_slice_anim = NULL;
+    }
+}
+
+void nw_fix_gauntlet_rail(void)
+{
+    struct rail_s *rail = &Rail[0];
+    if (!nw_profile.bug_fixes || Level != NW_FIX_GAUNTLET_LEVEL || rail->type != 0 ||
+        rail->edges <= NW_FIX_GAUNTLET_POINT) {
+        return;
+    }
+    struct nuvec_s *p = (struct nuvec_s *)(rail->pLEFT->pts + NW_FIX_GAUNTLET_POINT * rail->pLEFT->ptsize);
+    if (fabsf(p->x - -52.7766f) < 0.01f && fabsf(p->z - -82.8403f) < 0.01f) {
+        NW_DEVIATION(bug_fixes);
+        p->z = -85.25f;
     }
 }
 

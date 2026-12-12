@@ -38,7 +38,7 @@ static const NwSaveField nw_save_slot_fields[] = {
     { "bonus_gems", NW_SAVE_BONUS_GEMS, 1, NW_SAVE_U8, 0, false },
     { "gems", NW_SAVE_GEMS, 1, NW_SAVE_U8, 0, false },
     { "gembits", NW_SAVE_GEMBITS, 1, NW_SAVE_U8, 2, false },
-    { "minigame_best", NW_SAVE_MINIGAME_BEST, 2, NW_SAVE_U16, 0, true },
+    { "minigame_race_best", NW_SAVE_MINIGAME_BEST, 2, NW_SAVE_U16, 0, true },
 };
 
 static const NwSaveField nw_save_option_fields[] = {
@@ -54,7 +54,7 @@ static const NwSaveField nw_save_option_fields[] = {
 static const NwSaveField nw_save_hub_fields[] = {
     { "flags", NW_SAVE_HUB_FLAGS, 1, NW_SAVE_U8, 2, false },
     { "crystals", NW_SAVE_HUB_CRYSTALS, 1, NW_SAVE_U8, 0, false },
-    { "pad", NW_SAVE_HUB_PAD, 2, NW_SAVE_U16, 4, true }, /* last: the minigame hub has minigame_best instead */
+    { "pad", NW_SAVE_HUB_PAD, 2, NW_SAVE_U16, 4, true }, /* last: the minigame hub has minigame_race_best instead */
 };
 
 static size_t nw_save_hub_field_count(size_t hub)
@@ -270,6 +270,8 @@ bool nw_save_merge(NwDoc *doc, const NwSaveRegistry *reg, const uint8_t *games, 
         if (!t || !nw_save_set_fields(doc, t, nw_save_slot_fields, NW_SAVE_COUNT(nw_save_slot_fields), game)) {
             return false;
         }
+        /* The rebuilt minigame's best, scored under other rules: the race starts from 0. */
+        nw_doc_unset(t, "minigame_best");
         t = nw_doc_add_table(doc, path, 3);
         if (!t || !nw_save_set_fields(doc, t, nw_save_option_fields, NW_SAVE_COUNT(nw_save_option_fields), game)) {
             return false;

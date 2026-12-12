@@ -237,12 +237,13 @@ static void air_indicator(void)
     nw_profile_apply(&(NwProfile){ 0 });
     CHECK(!nw_profile.air_indicator);
     nw_air_indicator_draw(&jumper);
-    nw_profile_apply(&(NwProfile){ .air_indicator = true });
+    nw_profile_apply(&(NwProfile){ .title_menu = true, .air_indicator = true });
     CHECK(nw_profile.air_indicator);
     nw_profile_request(&(NwProfile){ .air_indicator = false });
     CHECK(nw_profile.air_indicator);
     nw_gameplay_swap();
-    CHECK(!nw_profile.air_indicator);
+    CHECK(!nw_profile.air_indicator && nw_profile.title_menu);
+    nw_profile_apply(&(NwProfile){ 0 });
 }
 
 static void boss_health(void)
@@ -1991,6 +1992,7 @@ static void mech_aim(void)
 {
     NwProfile retail = { 0 }, fast = MECH_ONLY(aim_fast), assist = MECH_ONLY(aim_assist);
     struct creature_s *c = &Character[0];
+    fast.movement.mech.aim_speed = 200;
     mech_at(50, &fast);
     c->target = 1;
     c->obj.pad_speed = MechMoveInfo.RUNSPEED;

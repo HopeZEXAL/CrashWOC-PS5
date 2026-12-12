@@ -304,11 +304,25 @@ static void test_codec(void)
     /* the minigame best: a key of the slot, not the top floor hub's pad */
     g[NW_SAVE_MINIGAME_BEST] = 37;
     CHECK(round_trip(games, NW_SAVE_PS2_GAMES, back, &text) && memcmp(games, back, SAVE_SIZE) == 0);
-    CHECK(text && strstr(text, "gembits = 0x00\nminigame_best = 37\n"));
+    CHECK(text && strstr(text, "gembits = 0x00\nminigame_race_best = 37\n"));
     CHECK(text && !strstr(text, "pad") && !strstr(text, "[slot.0.hub.5]"));
     SDL_free(text);
     text = NULL;
     g[NW_SAVE_MINIGAME_BEST] = 0;
+
+    /* the rebuilt minigame's best is not read and is dropped on the next save */
+    {
+        NwDoc old;
+        CHECK(parse(&old, "format = 1\n[slot.0]\nminigame_best = 37\n"));
+        if (!failures) {
+            CHECK(nw_save_decode(&old, &reg, back, NW_SAVE_PS2_GAMES) && back[NW_SAVE_MINIGAME_BEST] == 0);
+            CHECK(nw_save_merge(&old, &reg, games, NW_SAVE_PS2_GAMES));
+            char *saved = nw_doc_write(&old, NULL, NULL);
+            CHECK(saved && !strstr(saved, "minigame_best"));
+            SDL_free(saved);
+            nw_doc_free(&old);
+        }
+    }
 
     static const char more[] = "format = 1\n"
                                "note = \"kept\"\n"

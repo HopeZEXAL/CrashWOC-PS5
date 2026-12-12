@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "gameplay/gameplay.h"
 #include "gfx/backend.h"
@@ -33,22 +34,11 @@ typedef enum NwMovementPart {
 #define NW_PARTS_ALL ((1u << NW_MOVEMENT_PARTS) - 1)
 
 typedef struct NwSettings {
-    bool subtitles, title_subtitles;
     bool hardware_speed;
     bool retail_menu;
     NwMovement movement;
-    bool air_indicator;
-    bool boss_health;
-    bool wombat;         /* the WOMBAT name opens everything in a new game */
-    bool hub_minigame;
-    bool long_time_names; /* up to 8 letters instead of 3 */
-    bool relic_spin;
-    int camera_stability; /* % of a jump the camera ignores; 0 = retail */
-    bool hub_gem;
-    bool first_boss_cut;
-    bool vehicle_hints;
-    bool bug_fixes;
-    bool holiday;
+    NW_GAME_SWITCHES(NW_SWITCH_FIELD)
+    NW_GAME_SWITCHES_UNSAVED(NW_SWITCH_FIELD)
     int master_volume;   /* 0-100 over the game's own volumes */
     int voice_volume;
     bool discord;
@@ -77,6 +67,24 @@ typedef struct NwSettings {
 
 void nw_settings_defaults(NwSettings *s);
 bool nw_settings_equal(const NwSettings *a, const NwSettings *b);
+NwProfile nw_settings_profile(const NwSettings *s);
+bool nw_settings_profile_equal(const NwSettings *a, const NwSettings *b);
+
+typedef enum NwMenuShown {
+    NW_MENU_ALWAYS,
+    NW_MENU_PLAY,    /* not with --level or --pad-script */
+    NW_MENU_NUWORLD, /* not in retail runs */
+} NwMenuShown;
+
+#define NW_MENU_SECTION SIZE_MAX
+
+typedef struct NwMenuEntry {
+    const char *menu, *label;
+    size_t field; /* offsetof(NwSettings, f) or NW_MENU_SECTION */
+    NwMenuShown shown;
+} NwMenuEntry;
+
+const NwMenuEntry *nw_settings_menu(size_t *count);
 /* Smokey and the Bandicoot: its sky is black, only full fog hides it. */
 #define NW_SETTINGS_SKYLESS_LEVEL 3
 #define NW_SETTINGS_FAHRENHEIT_LEVEL 15

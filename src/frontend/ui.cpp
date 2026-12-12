@@ -33,63 +33,40 @@ static void nw_ui_style(float scale)
 {
     ImGuiStyle style;
     ImGui::StyleColorsDark(&style);
-    style.WindowPadding = ImVec2(28.0f, 24.0f);
-    style.FramePadding = ImVec2(14.0f, 8.0f);
-    style.ItemSpacing = ImVec2(10.0f, 10.0f);
-    style.WindowRounding = 10.0f;
-    style.ChildRounding = 6.0f;
-    style.FrameRounding = 6.0f;
-    style.GrabRounding = 6.0f;
-    style.WindowBorderSize = 1.0f;
-    style.SeparatorTextBorderSize = 2.0f;
+    /* The F1 overlay keeps Dear ImGui's own look; the setup wizard and the updater are themed. */
+    if (!nw_ui_compact) {
+        style.WindowPadding = ImVec2(28.0f, 24.0f);
+        style.FramePadding = ImVec2(14.0f, 8.0f);
+        style.ItemSpacing = ImVec2(10.0f, 10.0f);
+        style.WindowRounding = 10.0f;
+        style.ChildRounding = 6.0f;
+        style.FrameRounding = 6.0f;
+        style.GrabRounding = 6.0f;
+        style.WindowBorderSize = 1.0f;
+        style.SeparatorTextBorderSize = 2.0f;
 
-    ImVec4 *c = style.Colors;
-    c[ImGuiCol_Text] = nw_ui_rgb(0xf2f4f8);
-    c[ImGuiCol_TextDisabled] = nw_ui_rgb(0x8d97ad);
-    c[ImGuiCol_WindowBg] = nw_ui_rgb(0x141c30);
-    c[ImGuiCol_ChildBg] = nw_ui_rgb(0x0d1324);
-    c[ImGuiCol_PopupBg] = nw_ui_rgb(0x141c30);
-    c[ImGuiCol_MenuBarBg] = nw_ui_rgb(0x141c30);
-    c[ImGuiCol_Border] = nw_ui_rgb(0x2c3858);
-    c[ImGuiCol_FrameBg] = nw_ui_rgb(0x0d1324);
-    c[ImGuiCol_FrameBgHovered] = nw_ui_rgb(0x1d2742);
-    c[ImGuiCol_FrameBgActive] = nw_ui_rgb(0x243052);
-    c[ImGuiCol_Button] = nw_ui_rgb(0xe8751a);
-    c[ImGuiCol_ButtonHovered] = nw_ui_rgb(0xf58d38);
-    c[ImGuiCol_ButtonActive] = nw_ui_rgb(0xc95f0e);
-    c[ImGuiCol_Header] = nw_ui_rgb(0x243052);
-    c[ImGuiCol_HeaderHovered] = nw_ui_rgb(0x2e3c66);
-    c[ImGuiCol_HeaderActive] = nw_ui_rgb(0x36477a);
-    c[ImGuiCol_Separator] = nw_ui_rgb(0x2c3858);
-    c[ImGuiCol_PlotHistogram] = nw_ui_rgb(0xe8751a);
-    c[ImGuiCol_ScrollbarBg] = nw_ui_rgb(0x0d1324);
-    c[ImGuiCol_NavCursor] = nw_ui_rgb(0xffd23f);
-    c[ImGuiCol_TextLink] = nw_ui_rgb(0xffb35c);
-
-    if (nw_ui_compact) {
-        style.WindowPadding = ImVec2(12.0f, 10.0f);
-        style.FramePadding = ImVec2(10.0f, 6.0f);
-        style.ItemSpacing = ImVec2(10.0f, 7.0f);
-        style.ItemInnerSpacing = ImVec2(5.0f, 4.0f);
-        style.IndentSpacing = 20.0f;
-        style.ScrollbarSize = 16.0f;
-        style.GrabMinSize = 8.0f;
-        style.WindowRounding = 6.0f;
-        style.ChildRounding = 4.0f;
-        style.FrameRounding = 3.0f;
-        style.GrabRounding = 3.0f;
-        style.PopupRounding = 4.0f;
-        style.SeparatorTextBorderSize = 1.0f;
-        c[ImGuiCol_WindowBg] = nw_ui_rgb(0x141c30, 0.94f);
-        c[ImGuiCol_TitleBg] = nw_ui_rgb(0x0d1324, 0.94f);
-        c[ImGuiCol_TitleBgActive] = nw_ui_rgb(0x1d2742);
-        c[ImGuiCol_TitleBgCollapsed] = nw_ui_rgb(0x0d1324, 0.75f);
-        c[ImGuiCol_Button] = nw_ui_rgb(0x243052);
-        c[ImGuiCol_ButtonHovered] = nw_ui_rgb(0x2e3c66);
-        c[ImGuiCol_ButtonActive] = nw_ui_rgb(0x36477a);
-        c[ImGuiCol_CheckMark] = nw_ui_rgb(0xe8751a);
-        c[ImGuiCol_SliderGrab] = nw_ui_rgb(0xe8751a);
-        c[ImGuiCol_SliderGrabActive] = nw_ui_rgb(0xf58d38);
+        ImVec4 *c = style.Colors;
+        c[ImGuiCol_Text] = nw_ui_rgb(0xf2f4f8);
+        c[ImGuiCol_TextDisabled] = nw_ui_rgb(0x8d97ad);
+        c[ImGuiCol_WindowBg] = nw_ui_rgb(0x141c30);
+        c[ImGuiCol_ChildBg] = nw_ui_rgb(0x0d1324);
+        c[ImGuiCol_PopupBg] = nw_ui_rgb(0x141c30);
+        c[ImGuiCol_MenuBarBg] = nw_ui_rgb(0x141c30);
+        c[ImGuiCol_Border] = nw_ui_rgb(0x2c3858);
+        c[ImGuiCol_FrameBg] = nw_ui_rgb(0x0d1324);
+        c[ImGuiCol_FrameBgHovered] = nw_ui_rgb(0x1d2742);
+        c[ImGuiCol_FrameBgActive] = nw_ui_rgb(0x243052);
+        c[ImGuiCol_Button] = nw_ui_rgb(0xe8751a);
+        c[ImGuiCol_ButtonHovered] = nw_ui_rgb(0xf58d38);
+        c[ImGuiCol_ButtonActive] = nw_ui_rgb(0xc95f0e);
+        c[ImGuiCol_Header] = nw_ui_rgb(0x243052);
+        c[ImGuiCol_HeaderHovered] = nw_ui_rgb(0x2e3c66);
+        c[ImGuiCol_HeaderActive] = nw_ui_rgb(0x36477a);
+        c[ImGuiCol_Separator] = nw_ui_rgb(0x2c3858);
+        c[ImGuiCol_PlotHistogram] = nw_ui_rgb(0xe8751a);
+        c[ImGuiCol_ScrollbarBg] = nw_ui_rgb(0x0d1324);
+        c[ImGuiCol_NavCursor] = nw_ui_rgb(0xffd23f);
+        c[ImGuiCol_TextLink] = nw_ui_rgb(0xffb35c);
     }
 
     style.FontSizeBase = nw_ui_compact ? NW_UI_COMPACT_FONT_SIZE : NW_UI_FONT_SIZE;

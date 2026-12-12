@@ -134,24 +134,8 @@ static void nw_profile_poll(void)
     nw_profile_asked = false;
     SDL_UnlockSpinlock(&nw_profile_lock);
     if (asked) {
-        nw_profile.movement = p.movement;
-        nw_profile.air_indicator = p.air_indicator;
-        nw_profile.boss_health = p.boss_health;
-        nw_profile.wombat = p.wombat;
-        nw_profile.hub_minigame = p.hub_minigame;
-        nw_profile.long_time_names = p.long_time_names;
-        nw_profile.relic_spin = p.relic_spin;
-        nw_profile.camera_stability = p.camera_stability;
-        nw_profile.hub_gem = p.hub_gem;
-        nw_profile.first_boss_cut = p.first_boss_cut;
-        nw_profile.vehicle_hints = p.vehicle_hints;
-        nw_profile.subtitles = p.subtitles;
-        nw_profile.title_subtitles = p.title_subtitles;
-        nw_profile.bug_fixes = p.bug_fixes;
-        nw_profile.holiday = p.holiday;
-        nw_profile.hitboxes = p.hitboxes;
-        nw_profile.boss_pics = p.boss_pics;
-        nw_profile.level_previews = p.level_previews;
+        p.title_menu = nw_profile.title_menu; /* boot only */
+        nw_profile = p;
         nw_monkey_bars_apply();
         nw_air_apply();
         nw_ground_apply();

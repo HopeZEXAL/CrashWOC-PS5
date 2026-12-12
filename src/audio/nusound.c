@@ -634,6 +634,11 @@ void nw_nusound_set_hardware_speed(bool on)
     SDL_SetAtomicInt(&nw_irx_instant, !on);
 }
 
+bool nw_nusound_hardware_speed(void)
+{
+    return !SDL_GetAtomicInt(&nw_irx_instant);
+}
+
 void nw_nusound_skip(float seconds, float quiet, float rise)
 {
     nw_irx_skip = seconds;

@@ -37,7 +37,7 @@ effect_height_milli = -200
 hide_hud = true
 
 [message]
-text = "NEEDS AN N.SANE POWER SOURCE..."
+text = "COMING SOON..."
 range_milli = 1600
 y_milli = -850
 drop_milli = -300

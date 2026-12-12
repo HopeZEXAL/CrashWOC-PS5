@@ -169,6 +169,18 @@ void nw_ee_idle(void)
     nw_game_yield(true);
 }
 
+static void (*nw_ee_disc_entry)(void *);
+
+void nw_ee_set_disc_loader(void (*entry)(void))
+{
+    nw_ee_disc_entry = (void (*)(void *))entry;
+}
+
+bool nw_ee_disc_loader(void)
+{
+    return nw_ee_disc_entry && nw_ee.current != 0 && nw_ee.threads[nw_ee.current].entry == nw_ee_disc_entry;
+}
+
 void nw_ee_park_after(unsigned n)
 {
     nw_ee.park_after = n;

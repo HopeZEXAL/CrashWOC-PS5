@@ -1,4 +1,4 @@
-/* Cut from every retail build (MiniGame* in game/main are empty), rebuilt on retail's leftover mg_* tuning. */
+/* The 9/11/2001 prototype's loading screen minigame; every retail build has empty MiniGame* bodies. */
 #ifndef NUWORLD_GAMEPLAY_MINIGAME_H
 #define NUWORLD_GAMEPLAY_MINIGAME_H
 

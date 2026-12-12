@@ -53,6 +53,9 @@ void nw_ee_schedule(void);
 void nw_ee_yield(void);
 /* NW_HOST_IDLE (decomp nu_port.h): an EE thread's final spin waits for the next vblank. */
 void nw_ee_idle(void);
+/* The thread entry whose disc reads take the PS2's time (BGLoadLevel), and whether it runs now. */
+void nw_ee_set_disc_loader(void (*entry)(void));
+bool nw_ee_disc_loader(void);
 /* The game parks at its next yield point once `n` threads were terminated (0: never). */
 void nw_ee_park_after(unsigned n);
 /* The threads terminated so far, and the vblanks of up to `max` of them. */

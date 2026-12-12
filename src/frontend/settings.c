@@ -325,7 +325,7 @@ static const NwSettingKey nw_settings_keys[] = {
       .help = "auto (Windows and the driver pick, NuWorld asks for the faster card) or a card name from the "
               "Video menu (Windows); next start" },
     { .table = "game", .name = "hardware_speed", .kind = NW_SETTING_BOOL, NW_FIELD(hardware_speed),
-      .help = "true: PS2 disc and sound load times" },
+      .help = "true: PS2 load times for level and warp room loads and the sound driver" },
     { .table = "game", .name = "subtitles", .kind = NW_SETTING_BOOL, NW_FIELD(subtitles),
       .help = "true: subtitles in the selected game language" },
     { .table = "game", .name = "title_subtitles", .kind = NW_SETTING_BOOL, NW_FIELD(title_subtitles),
@@ -339,7 +339,9 @@ static const NwSettingKey nw_settings_keys[] = {
     { .table = "game", .name = "wombat", .kind = NW_SETTING_BOOL, NW_FIELD(wombat),
       .help = "true: new game named WOMBAT starts with everything open, as on GameCube and Xbox" },
     { .table = "game", .name = "hub_minigame", .kind = NW_SETTING_BOOL, NW_FIELD(hub_minigame),
-      .help = "true: Crunch on the warp room top floor; X next to him plays the cut loading screen minigame" },
+      .help = "true: Crunch on the warp room top floor; X next to him plays the loading minigame against the clock" },
+    { .table = "game", .name = "loading_minigame", .kind = NW_SETTING_BOOL, NW_FIELD(loading_minigame),
+      .help = "true: the 9/11/2001 prototype's minigame while a level or the warp room loads, as long as on the PS2" },
     { .table = "game", .name = "long_time_names", .kind = NW_SETTING_BOOL, NW_FIELD(long_time_names),
       .help = "true: time trial names up to 8 letters; false: 3, as on PS2" },
     { .table = "game", .name = "relic_spin", .kind = NW_SETTING_BOOL, NW_FIELD(relic_spin),
@@ -356,7 +358,8 @@ static const NwSettingKey nw_settings_keys[] = {
               "goggles left behind in the victory dance, blurred character shadows, invisible spots in Crashteroids "
               "that blow up Coco's ship, Crashteroids' time trial clock still there after stations are hit, half a "
               "second of silence each time the music loops, Crash's legs missing when he is cut in half in Wizards "
-              "and Lizards and Weathering Heights" },
+              "and Lizards and Weathering Heights, crates in The Gauntlet that come back after each death and are "
+              "left out of the crate count" },
     { .table = "game", .name = "holiday", .kind = NW_SETTING_BOOL, NW_FIELD(holiday),
       .help = "true: seasonal Warp Room decorations (Christmas: 1-31 December)" },
     { .table = "game", .sub = "movement", .name = "monkey_bar_speed", .kind = NW_SETTING_INT,
@@ -413,23 +416,13 @@ static const NwSettingKey nw_settings_keys[] = {
 
 void nw_settings_defaults(NwSettings *s)
 {
-    s->subtitles = false;
-    s->title_subtitles = false;
     s->hardware_speed = false;
     s->retail_menu = false;
     s->movement = (NwMovement)NW_MOVEMENT_NHANCED;
-    s->air_indicator = true;
-    s->boss_health = true;
-    s->wombat = true;
-    s->hub_minigame = true;
-    s->long_time_names = false;
-    s->relic_spin = true;
-    s->camera_stability = 50;
-    s->hub_gem = true;
-    s->first_boss_cut = true;
-    s->vehicle_hints = true;
-    s->bug_fixes = true;
-    s->holiday = true;
+#define NW_SWITCH_DEFAULT(type, f, def) s->f = def;
+    NW_GAME_SWITCHES(NW_SWITCH_DEFAULT)
+    NW_GAME_SWITCHES_UNSAVED(NW_SWITCH_DEFAULT)
+#undef NW_SWITCH_DEFAULT
     s->master_volume = 100;
     s->voice_volume = 100;
     s->discord = true;
@@ -466,6 +459,7 @@ void nw_settings_defaults(NwSettings *s)
     s->boss_health = true;
     s->wombat = true;
     s->hub_minigame = true;
+    s->loading_minigame = false; /* the prototype's, not the PS2's */
     s->long_time_names = false;
     s->relic_spin = false;
     s->camera_stability = 0;
@@ -474,6 +468,8 @@ void nw_settings_defaults(NwSettings *s)
     s->vehicle_hints = true;
     s->bug_fixes = true;
     s->holiday = false;
+    s->boss_pics = false;
+    s->level_previews = false;
     s->discord = false;
     s->updates = false;
     /* Video keeps NuWorld's defaults (fill the screen, far draw distance); the PS2's look is a switch away. */
@@ -489,6 +485,61 @@ bool nw_settings_equal(const NwSettings *a, const NwSettings *b)
         }
     }
     return true;
+}
+
+NwProfile nw_settings_profile(const NwSettings *s)
+{
+    NwProfile p = { .title_menu = !s->retail_menu, .movement = s->movement };
+#define NW_SWITCH_COPY(type, f, def) p.f = s->f;
+    NW_GAME_SWITCHES(NW_SWITCH_COPY)
+    NW_GAME_SWITCHES_UNSAVED(NW_SWITCH_COPY)
+#undef NW_SWITCH_COPY
+    return p;
+}
+
+bool nw_settings_profile_equal(const NwSettings *a, const NwSettings *b)
+{
+#define NW_SWITCH_SAME(type, f, def) &&a->f == b->f
+    return SDL_memcmp(&a->movement, &b->movement, sizeof(a->movement)) == 0 NW_GAME_SWITCHES(NW_SWITCH_SAME)
+        NW_GAME_SWITCHES_UNSAVED(NW_SWITCH_SAME);
+#undef NW_SWITCH_SAME
+}
+
+#define NW_MENU_FIELD(f) .field = offsetof(NwSettings, f)
+
+static const NwMenuEntry nw_settings_menus[] = {
+    { .menu = "Settings/System", .label = "PS2 load times (hardware speed)", NW_MENU_FIELD(hardware_speed) },
+    { .menu = "Settings/System", .label = "Discord Rich Presence", NW_MENU_FIELD(discord), .shown = NW_MENU_PLAY },
+    { .menu = "Settings/System", .label = "Check for updates", NW_MENU_FIELD(updates), .shown = NW_MENU_PLAY },
+    { .menu = "Gameplay", .label = "HUD", .field = NW_MENU_SECTION },
+    { .menu = "Gameplay", .label = "Air indicator", NW_MENU_FIELD(air_indicator) },
+    { .menu = "Gameplay", .label = "Boss health visuals", NW_MENU_FIELD(boss_health) },
+    { .menu = "Gameplay", .label = "Hints and fixes", .field = NW_MENU_SECTION },
+    { .menu = "Gameplay", .label = "Vehicle control hints", NW_MENU_FIELD(vehicle_hints) },
+    { .menu = "Gameplay", .label = "PS2 bug fixes", NW_MENU_FIELD(bug_fixes) },
+    { .menu = "Extras", .label = "Minigames", .field = NW_MENU_SECTION },
+    { .menu = "Extras", .label = "Crunch loading minigame", NW_MENU_FIELD(hub_minigame) },
+    { .menu = "Extras", .label = "Play minigame on loading screen", NW_MENU_FIELD(loading_minigame) },
+    { .menu = "Extras", .label = "Warp Room", .field = NW_MENU_SECTION, .shown = NW_MENU_NUWORLD },
+    { .menu = "Extras", .label = "Show boss level previews", NW_MENU_FIELD(boss_pics), .shown = NW_MENU_NUWORLD },
+    { .menu = "Extras", .label = "Show new level previews", NW_MENU_FIELD(level_previews), .shown = NW_MENU_NUWORLD },
+#ifdef __PROSPERO__
+    { .menu = "Extras", .label = "Warp Room teaser gem", NW_MENU_FIELD(hub_gem) },
+#endif
+    { .menu = "Extras", .label = "Story", .field = NW_MENU_SECTION },
+    { .menu = "Extras", .label = "Play unused Aku Aku cutscene", NW_MENU_FIELD(first_boss_cut) },
+    { .menu = "Extras", .label = "Fun", .field = NW_MENU_SECTION },
+    { .menu = "Extras", .label = "Holiday changes", NW_MENU_FIELD(holiday) },
+    { .menu = "Extras", .label = "WOMBAT cheat", NW_MENU_FIELD(wombat) },
+    { .menu = "Time Trials", .label = "Names of up to 8 letters", NW_MENU_FIELD(long_time_names) },
+    { .menu = "Time Trials", .label = "Turning relic on records", NW_MENU_FIELD(relic_spin) },
+    { .menu = "Debug", .label = "Hitboxes", NW_MENU_FIELD(hitboxes), .shown = NW_MENU_NUWORLD },
+};
+
+const NwMenuEntry *nw_settings_menu(size_t *count)
+{
+    *count = SDL_arraysize(nw_settings_menus);
+    return nw_settings_menus;
 }
 
 void nw_settings_level_fog(NwSettings *s, int level, int *kept)

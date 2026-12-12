@@ -42,7 +42,7 @@
 #define NW_SAVE_HUB_FLAGS 0x0
 #define NW_SAVE_HUB_CRYSTALS 0x1
 #define NW_SAVE_HUB_PAD 0x2
-/* The loading minigame's best lives in the top floor hub's padding, which retail never touches. */
+/* The Crunch race's best lives in the top floor hub's padding, which retail never touches. */
 #define NW_SAVE_MINIGAME_HUB 5
 #define NW_SAVE_MINIGAME_BEST (NW_SAVE_HUB + NW_SAVE_MINIGAME_HUB * NW_SAVE_HUB_SIZE + NW_SAVE_HUB_PAD)
 #define NW_SAVE_LEVEL_SIZE 0x1C

@@ -137,7 +137,7 @@ schema = 1
 "game/creature" = { treatment = "compile", wrap = ["CloseCreatures", "DrawCreatures", "LoadCharacterModels",
     "MovePlayer", "PlayerStartPos"] }
 "game/inst" = { treatment = "compile" }
-"game/camera" = { treatment = "compile", wrap = ["MoveGameCamera"] }
+"game/camera" = { treatment = "compile", wrap = ["InitRails", "MoveGameCamera"] }
 "game/game" = { treatment = "compile", wrap = ["CheckFinish", "DefaultTimeTrialNames", "DrawMenu", "DrawMenuEntry",
     "DrawMenuEntry2", "DrawNameInputTable", "DrawTransporters", "GetMenuInfo", "HitWumpa", "HubDrawItems",
     "InitObjectTable", "NewGame", "NewLevelTime", "ProcMenu", "SeekRot", "StartTimeTrial",

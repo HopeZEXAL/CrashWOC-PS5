@@ -156,7 +156,7 @@ static void profiles(void)
     CHECK(text && SDL_strstr(text, "name = \"Mine\"") && SDL_strstr(text, "[game.movement.spacefighter]"));
     CHECK(text && nw_settings_profile_read(text, size, &m, name, sizeof(name)) == NW_PARTS_ALL);
     CHECK(SDL_strcmp(name, "Mine") == 0 && m.monkey_bar_speed == nhanced.monkey_bar_speed && m.crash.jump_fall &&
-          m.crash.slide_ms == nhanced.crash.slide_ms && m.coco.grip && m.spacefighter.aim_assist);
+          m.crash.slide_ms == nhanced.crash.slide_ms && m.coco.grip && m.spacefighter.roll);
     SDL_free(text);
 
     NwMovement coco = nhanced;
@@ -191,6 +191,88 @@ static void profiles(void)
     char messy[] = "  Fast\tRun..  ";
     nw_settings_profile_name(messy);
     CHECK(SDL_strcmp(messy, "FastRun") == 0);
+}
+
+/* in a panel or hidden */
+static const char *const unlisted[] = { "subtitles", "title_subtitles", "camera_stability", "hub_gem" };
+
+static int menu_count(size_t field)
+{
+    size_t count;
+    const NwMenuEntry *e = nw_settings_menu(&count);
+    int n = 0;
+    for (size_t i = 0; i < count; i++) {
+        n += e[i].field == field;
+    }
+    return n;
+}
+
+static bool listed(const char *name)
+{
+    for (size_t i = 0; i < SDL_arraysize(unlisted); i++) {
+        if (SDL_strcmp(name, unlisted[i]) == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void switches(void)
+{
+    NwSettings s, back;
+    nw_settings_defaults(&s);
+#define NOT_DEFAULT(type, f, def) s.f = (type)((def) ? 0 : 1);
+    NW_GAME_SWITCHES(NOT_DEFAULT)
+    NW_GAME_SWITCHES_UNSAVED(NOT_DEFAULT)
+#undef NOT_DEFAULT
+    s.retail_menu = true;
+    CHECK(nw_settings_save(&s, root));
+    nw_settings_defaults(&back);
+    CHECK(nw_settings_load(&back, root));
+#define SAVED(type, f, def) CHECK(back.f == (type)((def) ? 0 : 1));
+#define UNSAVED(type, f, def) CHECK(back.f == (type)(def));
+    NW_GAME_SWITCHES(SAVED)
+    NW_GAME_SWITCHES_UNSAVED(UNSAVED)
+#undef SAVED
+#undef UNSAVED
+
+    NwProfile p = nw_settings_profile(&s);
+    CHECK(!p.title_menu && SDL_memcmp(&p.movement, &s.movement, sizeof(p.movement)) == 0);
+#define COPIED(type, f, def) CHECK(p.f == s.f);
+    NW_GAME_SWITCHES(COPIED)
+    NW_GAME_SWITCHES_UNSAVED(COPIED)
+#undef COPIED
+    back = s;
+    CHECK(nw_settings_profile_equal(&s, &back));
+    back.movement.monkey_bar_speed++;
+    CHECK(!nw_settings_profile_equal(&s, &back));
+#define NOTICED(type, f, def) \
+    back = s; \
+    back.f = (type)(def); \
+    CHECK(!nw_settings_profile_equal(&s, &back));
+    NW_GAME_SWITCHES(NOTICED)
+    NW_GAME_SWITCHES_UNSAVED(NOTICED)
+#undef NOTICED
+
+    int toggles = 3;
+    CHECK(menu_count(offsetof(NwSettings, hardware_speed)) == 1);
+    CHECK(menu_count(offsetof(NwSettings, discord)) == 1);
+    CHECK(menu_count(offsetof(NwSettings, updates)) == 1);
+#define LISTED(type, f, def) \
+    CHECK(menu_count(offsetof(NwSettings, f)) == listed(#f)); \
+    toggles += listed(#f);
+    NW_GAME_SWITCHES(LISTED)
+    NW_GAME_SWITCHES_UNSAVED(LISTED)
+#undef LISTED
+    size_t count;
+    const NwMenuEntry *e = nw_settings_menu(&count);
+    CHECK(count - (size_t)menu_count(NW_MENU_SECTION) == (size_t)toggles);
+    for (size_t i = 0; i < count; i++) {
+        CHECK(e[i].menu[0] && e[i].label[0]);
+        for (size_t j = 0; j < i; j++) {
+            CHECK(SDL_strcmp(e[i].menu, e[j].menu) != 0 || SDL_strcmp(e[i].label, e[j].label) != 0);
+        }
+    }
 }
 
 int main(int argc, char *argv[])
@@ -271,6 +353,8 @@ int main(int argc, char *argv[])
     nw_settings_defaults(&s);
     CHECK(s.hub_minigame);
     CHECK(read_text("[game]\nhub_minigame = false\n", &s) && !s.hub_minigame);
+    CHECK(!s.loading_minigame);
+    CHECK(read_text("[game]\nloading_minigame = true\n", &s) && s.loading_minigame);
     CHECK(s.first_boss_cut);
     CHECK(read_text("[game]\nfirst_boss_cut = false\n", &s) && !s.first_boss_cut);
     CHECK(s.vehicle_hints);
@@ -364,7 +448,7 @@ int main(int argc, char *argv[])
     CHECK(read_text("[game.movement]\nmonkey_bar_speed = 100\n", &s) && !s.movement.crash.run_speed &&
           !s.movement.crash.jump_fall && s.movement.crash.air_jump_ledge && s.movement.crash.run_top == 120);
     CHECK(!s.movement.mech.stand_jump && !s.movement.mech.hitbox && s.movement.mech.shot_tap &&
-          s.movement.mech.shot_stop_ms == 25);
+          s.movement.mech.shot_stop_ms == 200);
     CHECK(read_text("[game.movement]\nmonkey_bar_speed = 100\n[game.movement.crash]\ngrip = true\n", &s) &&
           s.movement.crash.grip && s.movement.crash.jump_fall && s.movement.mech.stand_jump);
     CHECK(read_text("[game.movement]\nmonkey_bar_speed = 100\n[game.movement.mech]\naim_fast = true\n", &s) &&
@@ -426,10 +510,10 @@ int main(int argc, char *argv[])
           !s.movement.spacefighter.aim_assist && s.movement.spacefighter.aim_sweep &&
           s.movement.spacefighter.pitch_speed == 250);
     CHECK(read_text("[game.movement]\nmonkey_bar_speed = 100\n[game.movement.crash]\ngrip = true\n", &s) &&
-          s.movement.spacefighter.steering && s.movement.spacefighter.aim);
+          s.movement.spacefighter.steering && s.movement.spacefighter.roll);
     CHECK(read_text("[game.movement]\nmonkey_bar_speed = 100\n[game.movement.spacefighter]\nroll = false\n", &s) &&
-          !s.movement.spacefighter.roll && s.movement.spacefighter.aim && !s.movement.crash.jump_fall);
-    CHECK(read_text("[game.movement]\nmonkey_bar_speed = 350\n", &s) && s.movement.spacefighter.aim_assist);
+          !s.movement.spacefighter.roll && s.movement.spacefighter.steering && !s.movement.crash.jump_fall);
+    CHECK(read_text("[game.movement]\nmonkey_bar_speed = 350\n", &s) && s.movement.spacefighter.steering);
     NW_JETPACK_MOVEMENT(JETPACK_SWITCH, JETPACK_FLAG, JETPACK_VALUE)
     CHECK(read_text("[game.movement]\nmonkey_bar_speed = 100\n", &s) && !s.movement.jetpack.control &&
           !s.movement.jetpack.rotor && s.movement.jetpack.accel == 200);
@@ -629,6 +713,7 @@ int main(int argc, char *argv[])
     CHECK(nw_settings_equal(&h, &back));
 
     profiles();
+    switches();
 
     if (failures) {
         fprintf(stderr, "settings: %d checks failed\n", failures);

@@ -170,6 +170,8 @@ static void nw_video_panel(void *user)
     }
     int aspect = nw_video_index(s->aspect, aspects, (int)SDL_arraysize(aspects));
     int hud = nw_video_index(s->hud, huds, (int)SDL_arraysize(huds));
+    static const char *const offon[] = { "Off", "On" };
+    nw_debug_heading("Display");
 #ifndef __PROSPERO__ /* the PS5 has one full-screen picture, always in step with the TV */
     if (nw_debug_combo("Window", &window, windows, NW_WINDOW_MODES)) {
         s->window = window;
@@ -198,49 +200,6 @@ static void nw_video_panel(void *user)
     if (nw_debug_combo("Frame rate", &rate, rate_names, nrates) && rate < 4) {
         s->fps = rates[rate];
     }
-    static const char *const offon[] = { "Off", "On" };
-    int interp = s->interpolation;
-    if (nw_debug_combo("Interpolation", &interp, offon, 2)) {
-        s->interpolation = interp;
-    }
-    if (s->interpolation) {
-        NwInterpStats st = nw_interp_stats();
-        nw_debug_text("blended %u draws, %u new, %u views, %u snapped", st.paired, st.unpaired, st.views, st.snapped);
-    }
-    if (nw_debug_combo("Internal scale", &scale, scales, NW_BACKEND_SCALE_MAX + 1)) {
-        s->scale = scale;
-    }
-    if (s->scale != nw_backend_scale()) {
-        nw_debug_text("drawn at %dx", nw_backend_scale());
-    }
-    if (nw_debug_combo("MSAA", &msaa, msaas, (int)SDL_arraysize(msaas))) {
-        s->msaa = samples[msaa];
-    }
-    if (s->msaa != nw_backend_msaa()) {
-        nw_debug_text("drawn with %d samples", nw_backend_msaa());
-    }
-    if (nw_debug_combo("Texture filter", &filter, filters, NW_FILTERS)) {
-        s->filter = filter;
-    }
-    static const char *const looks[] = { "Retail", "Enhanced" };
-    int gems = s->gems;
-    if (nw_debug_combo("Gems and relics", &gems, looks, 2)) {
-        s->gems = gems;
-    }
-    nw_debug_slider_int("Draw distance %", &s->draw_distance, 100, NW_DRAW_DISTANCE_MAX);
-    nw_debug_tooltip("How far objects are drawn; 100 is the PS2's");
-    nw_debug_slider_int("Fog %", &s->fog, 0, 100);
-    nw_debug_tooltip("How strong the levels' fog is; Smokey and the Bandicoot and Fahrenheit Frenzy start at 100 "
-                     "and put yours back after");
-    int blur = s->blur, haze = s->haze;
-    if (nw_debug_combo("Distance blur", &blur, offon, 2)) {
-        s->blur = blur;
-    }
-    nw_debug_tooltip("The PS2 blurs what the fog covers");
-    if (nw_debug_combo("Heat haze", &haze, offon, 2)) {
-        s->haze = haze;
-    }
-    nw_debug_tooltip("The shimmer in the fire and underwater levels and over candle flames");
     if (nw_debug_combo("Aspect", &aspect, aspect_names, (int)SDL_arraysize(aspects))) {
         s->aspect = aspects[aspect];
     }
@@ -273,6 +232,50 @@ static void nw_video_panel(void *user)
 #endif
     const GLubyte *renderer = glGetString(GL_RENDERER);
     nw_debug_text("drawn by %s", renderer ? (const char *)renderer : "?");
+    nw_debug_heading("Image");
+    if (nw_debug_combo("Internal scale", &scale, scales, NW_BACKEND_SCALE_MAX + 1)) {
+        s->scale = scale;
+    }
+    if (s->scale != nw_backend_scale()) {
+        nw_debug_text("drawn at %dx", nw_backend_scale());
+    }
+    if (nw_debug_combo("MSAA", &msaa, msaas, (int)SDL_arraysize(msaas))) {
+        s->msaa = samples[msaa];
+    }
+    if (s->msaa != nw_backend_msaa()) {
+        nw_debug_text("drawn with %d samples", nw_backend_msaa());
+    }
+    if (nw_debug_combo("Texture filter", &filter, filters, NW_FILTERS)) {
+        s->filter = filter;
+    }
+    int interp = s->interpolation;
+    if (nw_debug_combo("Interpolation", &interp, offon, 2)) {
+        s->interpolation = interp;
+    }
+    if (s->interpolation) {
+        NwInterpStats st = nw_interp_stats();
+        nw_debug_text("blended %u draws, %u new, %u views, %u snapped", st.paired, st.unpaired, st.views, st.snapped);
+    }
+    nw_debug_heading("Effects");
+    static const char *const looks[] = { "Retail", "Enhanced" };
+    int gems = s->gems;
+    if (nw_debug_combo("Gems and relics", &gems, looks, 2)) {
+        s->gems = gems;
+    }
+    nw_debug_slider_int("Draw distance %", &s->draw_distance, 100, NW_DRAW_DISTANCE_MAX);
+    nw_debug_tooltip("How far objects are drawn; 100 is the PS2's");
+    nw_debug_slider_int("Fog %", &s->fog, 0, 100);
+    nw_debug_tooltip("How strong the levels' fog is; Smokey and the Bandicoot and Fahrenheit Frenzy start at 100 "
+                     "and put yours back after");
+    int blur = s->blur, haze = s->haze;
+    if (nw_debug_combo("Distance blur", &blur, offon, 2)) {
+        s->blur = blur;
+    }
+    nw_debug_tooltip("The PS2 blurs what the fog covers");
+    if (nw_debug_combo("Heat haze", &haze, offon, 2)) {
+        s->haze = haze;
+    }
+    nw_debug_tooltip("The shimmer in the fire and underwater levels and over candle flames");
 }
 
 static void nw_video_gpus(const char *gpu)

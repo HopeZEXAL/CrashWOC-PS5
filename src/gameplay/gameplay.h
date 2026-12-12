@@ -30,7 +30,7 @@
     FLAG(slide_keep, "Keep speed after it", false, "slide speed carries on instead of stopping") \
     FLAG(slide_cancel, "Let go to stand up", false, "releasing crouch ends the slide") \
     VAL(slide_min_ms, "Shortest slide ms", 300, 0, 400, "minimum length when crouch is released") \
-    VAL(slide_jump, "Slide jump speed kept %", 25, 0, 100, "share of slide speed kept when jumping out of it") \
+    VAL(slide_jump, "Slide jump speed kept %", 0, 0, 100, "share of slide speed kept when jumping out of it") \
     VAL(slide_steer, "Slide steering deg/s", 114, 0, 720, "turn speed toward the stick while sliding; PS2: 0") \
     SW(slide_spin, "Crash slide spin", true, "a spin out of a slide keeps its speed and leans forward") \
     VAL(slide_spin_kept, "Spin speed %", 95, 50, 150, "% of the slide's speed, held while the spin lasts") \
@@ -46,7 +46,7 @@
     SW(hazard_hitboxes, "Fair hazard hitboxes", false, "deadly hitboxes match their models") \
     VAL(hazard_enemy, "Enemy reach %", 80, 50, 100, "% of PS2") \
     VAL(hazard_fire, "Fire and steam reach %", 50, 25, 100, "share of his radius that counts against fire and steam") \
-    SW(air_jump, "Double jump at any height", false, "double jump at any fall speed") \
+    SW(air_jump, "Double jump at any height", true, "double jump at any fall speed") \
     FLAG(air_jump_ledge, "Off ledges and bars", true, "also after walking off a ledge or dropping off bars") \
     FLAG(air_jump_free, "Before it is earned", false, "also before the power is earned") \
     VAL(air_jump_fall, "Max fall speed", 12, 5, 12, "max fall speed, units/s; PS2: 5, 12: any")
@@ -87,16 +87,16 @@ typedef struct NwCocoMovement {
 #define NW_MECH_MOVEMENT(SW, FLAG, VAL) \
     SW(stand_jump, "Running jump from a standstill", true, "jumps at once, steers like a running jump") \
     SW(shot_stop, "Shorter stop after a shot", true, "steering or jumping ends the post-shot stop early") \
-    VAL(shot_stop_ms, "Stop ms", 25, 0, 600, "minimum stop after a shot") \
+    VAL(shot_stop_ms, "Stop ms", 200, 0, 600, "minimum stop after a shot") \
     FLAG(shot_tap, "Quick tap fires", true, "short press fires; PS2 drops it") \
-    SW(aim_walk, "Walk while aiming", true, "left stick walks while the right stick or d-pad aims") \
+    SW(aim_walk, "Walk while aiming", false, "left stick walks while the right stick or d-pad aims") \
     VAL(aim_walk_speed, "Walk speed %", 150, 50, 400, "% of walk speed; run is 444") \
-    SW(aim_fast, "Faster aiming", true, "aim follows the stick faster") \
-    VAL(aim_speed, "Aim speed %", 200, 100, 500, "% of PS2") \
+    SW(aim_fast, "Faster aiming", false, "aim follows the stick faster") \
+    VAL(aim_speed, "Aim speed %", 110, 100, 500, "% of PS2") \
     SW(aim_assist, "Aim assist", false, "aim bends toward the nearest enemy ahead") \
     VAL(assist_cone, "Assist cone deg", 20, 5, 45, "max angle off the aim for the pull") \
     VAL(assist_pull, "Assist pull %", 50, 0, 100, "pull strength") \
-    SW(hitbox, "Fitting hitbox", true, "deadly hitboxes match their models") \
+    SW(hitbox, "Fitting hitbox", false, "deadly hitboxes match their models") \
     VAL(hitbox_size, "Hitbox %", 70, 50, 100, "% of PS2 radius")
 
 typedef struct NwMechMovement {
@@ -180,8 +180,8 @@ typedef struct NwFireflyMovement {
     SW(fire, "Fire rate", false, "the gun fires as fast as set below") \
     VAL(fire_rate, "Shots per second", 30, 5, 30, "PS2: 8.3, 8.6 at 60 Hz") \
     SW(bullets, "Shot speed and reach", true, "shots fly as fast and as far as set below") \
-    VAL(bullet_speed, "Shot speed %", 100, 50, 300, "distance a shot covers each frame, % of PS2") \
-    VAL(bullet_reach, "Shot reach %", 130, 50, 300, "distance a shot flies before it vanishes, % of PS2")
+    VAL(bullet_speed, "Shot speed %", 150, 50, 300, "distance a shot covers each frame, % of PS2") \
+    VAL(bullet_reach, "Shot reach %", 150, 50, 300, "distance a shot flies before it vanishes, % of PS2")
 
 typedef struct NwPlaneMovement {
     NW_PLANE_MOVEMENT(NW_CRASH_BOOL, NW_CRASH_BOOL, NW_CRASH_INT)
@@ -195,10 +195,10 @@ typedef struct NwPlaneMovement {
     VAL(deadzone, "Stick deadzone %", 10, 0, 25, "stick deadzone; PS2: 25") \
     SW(roll, "Barrel roll keeps speed", true, "barrel roll keeps speed") \
     VAL(roll_kept, "Speed kept %", 100, 0, 100, "speed kept in a roll; PS2 slows to 1/8") \
-    SW(aim, "True aim", true, "reticle on the shot path") \
+    SW(aim, "True aim", false, "reticle on the shot path") \
     VAL(aim_range, "Reticle distance", 60, 20, 88, "reticle distance on the path; shots reach 88") \
     FLAG(aim_sweep, "Shots cannot skip targets", true, "shots hit anything passed between frames") \
-    SW(aim_assist, "Aim assist", true, "shots bend toward the nearest target ahead") \
+    SW(aim_assist, "Aim assist", false, "shots bend toward the nearest target ahead") \
     VAL(assist_cone, "Assist cone deg", 6, 2, 20, "max angle off the shots for the pull") \
     VAL(assist_pull, "Assist pull %", 75, 0, 100, "bend strength")
 
@@ -281,25 +281,35 @@ typedef enum NwMovementProfile {
 
 NwMovementProfile nw_movement_profile(const NwMovement *m);
 
+#define NW_GAME_SWITCHES(X) \
+    X(bool, subtitles, false) \
+    X(bool, title_subtitles, false) \
+    X(bool, air_indicator, true) \
+    X(bool, boss_health, true) \
+    X(bool, wombat, true) \
+    X(bool, hub_minigame, true) \
+    X(bool, loading_minigame, false) \
+    X(bool, long_time_names, false) \
+    X(bool, relic_spin, true) \
+    X(int, camera_stability, 50) /* % of a jump the camera ignores; 0 = retail */ \
+    X(bool, hub_gem, true) \
+    X(bool, first_boss_cut, true) \
+    X(bool, vehicle_hints, true) \
+    X(bool, bug_fixes, true) \
+    X(bool, holiday, true)
+
+#define NW_GAME_SWITCHES_UNSAVED(X) \
+    X(bool, hitboxes, false) \
+    X(bool, boss_pics, true) \
+    X(bool, level_previews, true)
+
+#define NW_SWITCH_FIELD(type, f, def) type f;
+
 typedef struct NwProfile {
     bool title_menu;
     NwMovement movement;
-    bool air_indicator;
-    bool boss_health;
-    bool wombat;        /* a new game named WOMBAT starts with everything open, as on the GameCube and Xbox */
-    bool hub_minigame;
-    bool long_time_names; /* up to 8 letters, not 3 (port/names.h) */
-    bool relic_spin;
-    int camera_stability; /* % of a jump the camera ignores; 0 = retail */
-    bool hub_gem;
-    bool first_boss_cut;
-    bool vehicle_hints;
-    bool subtitles, title_subtitles;
-    bool bug_fixes;
-    bool holiday;
-    bool hitboxes;      /* not saved */
-    bool boss_pics;     /* not saved */
-    bool level_previews;
+    NW_GAME_SWITCHES(NW_SWITCH_FIELD)
+    NW_GAME_SWITCHES_UNSAVED(NW_SWITCH_FIELD)
 } NwProfile;
 
 extern NwProfile nw_profile;
