@@ -102,8 +102,9 @@ Settings save by themselves a second after you change them.
 
 - PS2 video: 4:3, 100 % draw distance and fog, blur and haze (Video)
 - N. Hanced Movement for Crash, Coco and every vehicle, and camera stability (Gameplay)
-- Air indicator, turning relic on time trial records, 8-letter time trial names, holiday decorations, the Warp Room
-  teaser gem (Gameplay)
+- Air indicator (Gameplay); turning relic and 8-letter names on time trial records (Time Trials); holiday
+  decorations and the Warp Room teaser gem (Extras)
+- The minigame from a September 2001 prototype, played on loading screens (Extras)
 - No disc or sound loading delays (the PS2's are copied by default)
 - The full intro with logos (Retail menu)
 
