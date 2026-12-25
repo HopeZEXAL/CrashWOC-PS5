@@ -1,6 +1,9 @@
-"""libclang views of the decomp: `ps2` (mipsel, no NW_HOST) or `host` (x86_64, NW_HOST, stand-in libc headers)."""
+"""libclang views of the decomp: `ps2` (mipsel, no NW_HOST) or `host` (NW_HOST, stand-in libc headers).
+
+The host is x86_64, or 32-bit ARM with NUWORLD_HOST=arm32 in the environment (the Vita)."""
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 
@@ -26,11 +29,13 @@ SYSROOT = {
     "strings.h": "#include <stddef.h>\n",
     "math.h": "",
 }
+ARM32 = os.environ.get("NUWORLD_HOST") == "arm32"
+POINTER = 4 if ARM32 else 8
 COMMON_FLAGS = ["-x", "c", "-std=gnu11", "-fgnu89-inline", "-fsigned-char", "-nostdinc",
                 "-ferror-limit=0", "-w"]
 VIEWS = {
     "ps2": ["--target=mipsel-linux-gnu"],
-    "host": ["--target=x86_64-linux-gnu", "-DNW_HOST"],
+    "host": ["--target=armv7a-linux-gnueabihf" if ARM32 else "--target=x86_64-linux-gnu", "-DNW_HOST"],
 }
 
 

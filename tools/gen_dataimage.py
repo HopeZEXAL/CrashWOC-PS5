@@ -27,7 +27,7 @@ TYPES = "dataimage_types.c"
 DEFAULT_DATA = nwunits.REPO / "port" / "data.toml"
 MIRROR_ALIGN = 64
 ROOT_ALIGN = 16
-LARGE_ARRAY = 16                    # x86-64 psABI: a global array of 16 bytes or more is 16-aligned
+LARGE_ARRAY = 16                    # x86-64 psABI: a global array of 16 bytes or more is 16-aligned (harmless on ARM)
 ADDR_TYPEDEFS = ("nuintptr", "nusintptr")
 WIDE_TYPEDEFS = frozenset({"int64_t", "uint64_t"})
 PRIMITIVE_TYPES = {("int", n, s): f"nw_type_{'s' if s else 'u'}{n * 8}"
@@ -301,6 +301,8 @@ class Types:
             elem = (d if d.kind == k else canon).element_type
             out = {"kind": "array", "count": canon.element_count if k == T.CONSTANTARRAY else 0,
                    "element": self.describe(elem)}
+        elif k == T.RECORD and rid == "struct u128": # a 32-bit host's
+            out = {"kind": "u128", "signed": False, "size": 16}
         elif k == T.RECORD:
             out = {"kind": "record", "ref": rid}
         elif k == T.ENUM:
@@ -349,11 +351,11 @@ class Types:
         tag = d.get("typedef")
         kind = d["kind"]
         if tag in ADDR_TYPEDEFS:
-            return 4, 4, 8, 8
+            return 4, 4, nwclang.POINTER, nwclang.POINTER
         if tag:
             raise GenError(f"{tag} has no data image rule")
         if kind in ("pointer", "fnptr"):
-            return 4, 4, 8, 8
+            return 4, 4, nwclang.POINTER, nwclang.POINTER
         if kind in ("int", "enum", "float"):
             n = d["size"]
             return n, n, n, n
@@ -936,7 +938,7 @@ class Image:
 
 
 def asm_alias(name: str, base: str, off: int, size: int) -> list[str]:
-    elf = (f'    ".type " NW_SYM({name}) ", @object\\n"\n'
+    elf = (f'    ".type " NW_SYM({name}) ", %object\\n"\n'
            f'    ".size " NW_SYM({name}) ", {size}\\n"\n')
     return [f'__asm__(".globl " NW_SYM({name}) "\\n"',
             "#ifdef __ELF__",
@@ -1125,7 +1127,7 @@ def render_unit(image: Image, unit: nwunits.Unit) -> str:
             continue
         checks.append(f'_Static_assert(sizeof({expr}) == {size}, "{r.name}");')
     if checks:
-        lines += ["", "/* The host layouts the generator assumed (libclang, x86_64-linux-gnu). */", *checks]
+        lines += ["", "/* The host layouts the generator assumed (tools/nwclang.py). */", *checks]
     return "\n".join(lines) + "\n"
 
 

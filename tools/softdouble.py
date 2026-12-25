@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Compiler launcher: double arithmetic and C runtime float calls go through src/hle/eedouble.c."""
+"""Compiler launcher: double arithmetic and C runtime float calls go through src/hle/eedouble.c.
+
+--native-float (the Vita) keeps the host FPU's own arithmetic, the calls that made it slow there, and redirects only the
+C runtime's functions: the last bit of a sum can differ from the EE's."""
 from __future__ import annotations
 
 import re
@@ -103,7 +106,7 @@ def rewrite_line(line: str, fn: str, used: set[str], fpu: bool = True) -> str:
     return "".join(out)
 
 
-def rewrite(ir: str, fpu: bool = True) -> str:
+def rewrite(ir: str, fpu: bool = True, native: bool = False) -> str:
     lines = ir.split("\n")
     defined = {m.group(1) for line in lines if (m := DEFINE.match(line))}
     used: set[str] = set()
@@ -113,7 +116,7 @@ def rewrite(ir: str, fpu: bool = True) -> str:
             fn = m.group(1)
         elif line.startswith("}"):
             fn = None
-        elif fn is not None:
+        elif fn is not None and not native:
             if PLAIN.search(line) or LIBM.search(line):
                 raise Unsupported(f"{fn}: no software double for {line.strip()}")
             if fpu and PLAIN_FLOAT.search(line):
@@ -148,6 +151,9 @@ def split(args: list[str]) -> tuple[str, str]:
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         raise SystemExit("usage: softdouble.py <clang> <args...> -o <obj> -c <src>")
+    native = argv[0] == "--native-float"
+    if native:
+        argv = argv[1:]
     cc, args = argv[0], argv[1:]
     obj, src = split(args)
     ll = Path(obj + ".ll")
@@ -163,7 +169,7 @@ def main(argv: list[str]) -> int:
     if r.returncode:
         return r.returncode
     try:
-        ll.write_text(rewrite(ll.read_text(encoding="utf-8"), not VU0.search(Path(src).name)), encoding="utf-8",
+        ll.write_text(rewrite(ll.read_text(encoding="utf-8"), not VU0.search(Path(src).name), native), encoding="utf-8",
                       newline="\n")
     except Unsupported as e:
         print(f"{src}: softdouble: {e}", file=sys.stderr)

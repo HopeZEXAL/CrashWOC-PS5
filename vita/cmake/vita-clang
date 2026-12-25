@@ -1,0 +1,17 @@
+#!/bin/sh
+# clang for the Vita: VitaSDK's headers, libstdc++ and ABI (hard float, emulated TLS). Enums stay int-sized, which the game and its settings rely on. $1 is c or c++.
+: "${VITASDK:?set VITASDK to the VitaSDK folder}"
+lang=$1
+shift
+S=$VITASDK/arm-vita-eabi
+G=$(echo "$VITASDK"/lib/gcc/arm-vita-eabi/*)
+V=${G##*/}
+cxx=
+driver=clang
+if [ "$lang" = c++ ]; then
+  driver=clang++
+  cxx="-nostdinc++ -isystem $S/include/c++/$V -isystem $S/include/c++/$V/arm-vita-eabi -isystem $S/include/c++/$V/backward"
+fi
+exec "${NW_CLANG:-}$driver" --target=armv7a-none-eabihf -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb \
+  -femulated-tls -fno-short-enums -fno-pic -funwind-tables --sysroot="$S" $cxx -isystem "$S/include" \
+  -D__vita__=1 -D__VITA__=1 -D_GNU_SOURCE "$@"

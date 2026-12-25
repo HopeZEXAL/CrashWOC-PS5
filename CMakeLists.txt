@@ -75,6 +75,7 @@ else()
   add_compile_definitions($<$<CONFIG:Debug>:NW_HIGH_HEAP>)
 endif()
 
+if(NOT VITA)
 include(FetchContent)
 FetchContent_Declare(imgui
   GIT_REPOSITORY https://github.com/ocornut/imgui.git
@@ -92,6 +93,7 @@ target_include_directories(nuworld_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${img
 target_compile_definitions(nuworld_imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 target_compile_options(nuworld_imgui PRIVATE -fno-exceptions -fno-rtti)
 target_link_libraries(nuworld_imgui PUBLIC SDL3::SDL3 ${CMAKE_DL_LIBS})
+endif()
 
 # build/gen/<name>.c defines <name>[] and <name>_size.
 function(nw_embed target name file)
@@ -124,6 +126,9 @@ function(nw_symbols target)
     VERBATIM)
 endfunction()
 
+if(VITA)
+  include(vita/vita.cmake)
+else()
 add_executable(crashwoc-nuworld
   src/main.c
   src/platform/audio.c
@@ -172,6 +177,7 @@ if(NW_MSVC_ABI)
   target_link_libraries(crashwoc-nuworld PRIVATE nuworld_crashpad)
 endif()
 nw_symbols(crashwoc-nuworld)
+endif()
 
 # Checked at every build.
 set(nw_buildid ${CMAKE_CURRENT_BINARY_DIR}/gen/buildid.c)
@@ -193,6 +199,11 @@ add_library(nuworld_port STATIC
   src/port/text3d.c
   ${nw_buildid})
 add_dependencies(nuworld_port nuworld_buildid)
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+  target_sources(nuworld_port PRIVATE src/platform/malloc16.c)
+  target_link_options(nuworld_port PUBLIC LINKER:--wrap=malloc LINKER:--wrap=calloc LINKER:--wrap=realloc
+    LINKER:-u,__wrap_malloc)
+endif()
 target_include_directories(nuworld_port PUBLIC src)
 target_compile_options(nuworld_port PRIVATE -Wall -Wextra)
 target_link_libraries(nuworld_port PUBLIC SDL3::SDL3)
@@ -246,7 +257,7 @@ add_library(nuworld_frontend STATIC
   src/frontend/presence.c
   src/frontend/settings.c
   src/platform/controls.c
-  src/platform/discord.c
+  $<$<NOT:$<BOOL:${VITA}>>:src/platform/discord.c>
   src/platform/prompts.c)
 target_include_directories(nuworld_frontend PUBLIC src)
 target_compile_options(nuworld_frontend PRIVATE -Wall -Wextra)
@@ -296,7 +307,7 @@ target_compile_options(nuworld_updater PRIVATE -Wall -Wextra)
 target_link_libraries(nuworld_updater PUBLIC nuworld_updater_deps nuworld_port nuworld_save nuworld_vfs)
 
 # The PS5 title has no in-place updater.
-if(NOT PS5)
+if(NOT PS5 AND NOT VITA)
 add_executable(nuworld-updater src/updater/main.cpp src/frontend/ui.cpp src/gfx/gl.c)
 set_target_properties(nuworld-updater PROPERTIES OUTPUT_NAME NuWorldUpdater)
 target_include_directories(nuworld-updater PRIVATE src)

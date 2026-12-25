@@ -8,6 +8,11 @@ if(NOT nw_libclang EQUAL 0)
     "or pass another interpreter with -DPython3_EXECUTABLE=<python>")
 endif()
 
+# The generators lay the host records out for a 32-bit ARM host or a 64-bit one (tools/nwclang.py).
+set(nw_python ${Python3_EXECUTABLE})
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+  set(nw_python ${CMAKE_COMMAND} -E env NUWORLD_HOST=arm32 ${Python3_EXECUTABLE})
+endif()
 set(nw_tools ${CMAKE_CURRENT_SOURCE_DIR}/tools)
 set(nw_gen ${CMAKE_CURRENT_BINARY_DIR}/gen)
 
@@ -18,7 +23,7 @@ file(GLOB_RECURSE nw_decomp_pristine CONFIGURE_DEPENDS ${nw_decomp_src}/src/*.c 
   ${nw_decomp_src}/config/pal103/*)
 file(GLOB_RECURSE nw_patch_inputs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/port/patches/*
   ${CMAKE_CURRENT_SOURCE_DIR}/port/values/*)
-execute_process(COMMAND ${Python3_EXECUTABLE} ${nw_tools}/patches.py --decomp ${nw_decomp_src} apply --out ${nw_decomp}
+execute_process(COMMAND ${nw_python} ${nw_tools}/patches.py --decomp ${nw_decomp_src} apply --out ${nw_decomp}
   OUTPUT_QUIET ERROR_VARIABLE err RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
   message(FATAL_ERROR "tools/patches.py apply failed:\n${err}")
@@ -38,7 +43,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_S
 set(nw_tree ${nw_decomp}/.nw-tree.stamp)
 add_custom_command(OUTPUT ${nw_tree}
   BYPRODUCTS ${nw_decomp_sources} ${nw_registries} ${nw_data_registries}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/patches.py --decomp ${nw_decomp_src} apply --out ${nw_decomp}
+  COMMAND ${nw_python} ${nw_tools}/patches.py --decomp ${nw_decomp_src} apply --out ${nw_decomp}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_tree}
   DEPENDS ${nw_tools}/patches.py ${nw_patch_inputs} ${nw_decomp_pristine}
   COMMENT "Applying the port patches to the decomp"
@@ -46,7 +51,7 @@ add_custom_command(OUTPUT ${nw_tree}
 list(APPEND nw_registries ${nw_tree} ${CMAKE_CURRENT_SOURCE_DIR}/port/units.toml)
 
 function(nw_gen_outputs tool var)
-  execute_process(COMMAND ${Python3_EXECUTABLE} ${nw_tools}/${tool} --out ${nw_gen} --list-outputs ${ARGN}
+  execute_process(COMMAND ${nw_python} ${nw_tools}/${tool} --out ${nw_gen} --list-outputs ${ARGN}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE result)
   if(NOT result EQUAL 0)
     message(FATAL_ERROR "${tool} --list-outputs failed:\n${err}")
@@ -67,7 +72,7 @@ nw_gen_outputs(gen_dataimage.py nw_dataimage --decomp ${nw_decomp})
 # The tools rewrite only changed files, so an unchanged wrapper is not recompiled.
 add_custom_command(OUTPUT ${nw_gen}/wrappers.stamp
   BYPRODUCTS ${nw_wrappers}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/tu_filter.py --decomp ${nw_decomp} --out ${nw_gen}
+  COMMAND ${nw_python} ${nw_tools}/tu_filter.py --decomp ${nw_decomp} --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/wrappers.stamp
   DEPENDS ${nw_tools}/tu_filter.py ${nw_tools}/nwunits.py ${nw_tools}/nwclang.py ${nw_decomp_sources} ${nw_registries}
   COMMENT "Generating the decomp wrapper units"
@@ -75,8 +80,8 @@ add_custom_command(OUTPUT ${nw_gen}/wrappers.stamp
 # Port definitions decide port vs stub, so these also follow src/.
 add_custom_command(OUTPUT ${nw_gen}/stubs.stamp
   BYPRODUCTS ${nw_stubs} ${nw_funcmaps}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_stubs.py --decomp ${nw_decomp} --out ${nw_gen}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_funcmap.py --decomp ${nw_decomp} --out ${nw_gen}
+  COMMAND ${nw_python} ${nw_tools}/gen_stubs.py --decomp ${nw_decomp} --out ${nw_gen}
+  COMMAND ${nw_python} ${nw_tools}/gen_funcmap.py --decomp ${nw_decomp} --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/stubs.stamp
   DEPENDS ${nw_tools}/gen_stubs.py ${nw_tools}/gen_funcmap.py ${nw_tools}/nwunits.py
     ${nw_decomp_sources} ${nw_registries} ${nw_port_sources}
@@ -84,8 +89,8 @@ add_custom_command(OUTPUT ${nw_gen}/stubs.stamp
   VERBATIM)
 add_custom_command(OUTPUT ${nw_gen}/types.stamp
   BYPRODUCTS ${nw_gen}/typedb.json ${nw_ps2types}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/typedb.py --decomp ${nw_decomp} --out ${nw_gen}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_ps2types.py --typedb ${nw_gen}/typedb.json --out ${nw_gen}
+  COMMAND ${nw_python} ${nw_tools}/typedb.py --decomp ${nw_decomp} --out ${nw_gen}
+  COMMAND ${nw_python} ${nw_tools}/gen_ps2types.py --typedb ${nw_gen}/typedb.json --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/types.stamp
   DEPENDS ${nw_tools}/typedb.py ${nw_tools}/gen_ps2types.py ${nw_tools}/nwunits.py ${nw_tools}/nwclang.py
     ${nw_decomp_headers} ${nw_tree}
@@ -93,7 +98,7 @@ add_custom_command(OUTPUT ${nw_gen}/types.stamp
   VERBATIM)
 add_custom_command(OUTPUT ${nw_gen}/converters.stamp
   BYPRODUCTS ${nw_converters}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_converters.py --typedb ${nw_gen}/typedb.json --out ${nw_gen}
+  COMMAND ${nw_python} ${nw_tools}/gen_converters.py --typedb ${nw_gen}/typedb.json --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/converters.stamp
   DEPENDS ${nw_gen}/types.stamp ${nw_tools}/gen_converters.py ${nw_tools}/gen_ps2types.py
     ${CMAKE_CURRENT_SOURCE_DIR}/port/convert.toml
@@ -102,7 +107,7 @@ add_custom_command(OUTPUT ${nw_gen}/converters.stamp
 add_custom_target(nuworld_types DEPENDS ${nw_gen}/types.stamp ${nw_gen}/converters.stamp)
 add_custom_command(OUTPUT ${nw_gen}/dataimage.stamp
   BYPRODUCTS ${nw_dataimage}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_dataimage.py --decomp ${nw_decomp} --typedb ${nw_gen}/typedb.json
+  COMMAND ${nw_python} ${nw_tools}/gen_dataimage.py --decomp ${nw_decomp} --typedb ${nw_gen}/typedb.json
     --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/dataimage.stamp
   DEPENDS ${nw_gen}/types.stamp ${nw_tools}/gen_dataimage.py ${nw_tools}/gen_converters.py ${nw_tools}/typedb.py
@@ -119,7 +124,13 @@ set(nw_decomp_flags
   -Werror=int-to-pointer-cast -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types
   -Werror=return-type)
 
-list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap)
+option(NUWORLD_NATIVE_FLOAT "Leave float arithmetic to the host FPU: faster, not bit-exact with the EE" OFF)
+if(NUWORLD_NATIVE_FLOAT)
+  set(nw_softdouble ${Python3_EXECUTABLE} ${nw_tools}/softdouble.py --native-float)
+else()
+  set(nw_softdouble ${Python3_EXECUTABLE} ${nw_tools}/softdouble.py)
+  list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap)
+endif()
 # The decomp's libm, not values clang folds with the build machine's libm (glibc and UCRT differ).
 foreach(fn sin cos tan asin acos atan atan2 exp log log10 pow fmod)
   list(APPEND nw_decomp_flags -fno-builtin-${fn} -fno-builtin-${fn}f)
@@ -195,12 +206,13 @@ target_include_directories(nuworld_game PRIVATE ${nw_decomp_includes} ${nw_gen})
 target_compile_options(nuworld_game PRIVATE ${nw_decomp_flags} -Wall -Wextra)
 # The EE's double rounding.
 set_target_properties(nuworld_decomp nuworld_game PROPERTIES
-  C_COMPILER_LAUNCHER "${Python3_EXECUTABLE};${nw_tools}/softdouble.py")
+  C_COMPILER_LAUNCHER "${nw_softdouble}")
 set_property(SOURCE ${nw_sources} ${nw_game_sources} APPEND PROPERTY OBJECT_DEPENDS ${nw_tools}/softdouble.py)
 # LINK_ONLY: nuworld_data's decomp flags must not reach the executable's own (C++) sources.
 target_link_libraries(nuworld_game PUBLIC $<LINK_ONLY:nuworld_data> nuworld_audio nuworld_gfx nuworld_port nuworld_save
   nuworld_vfs)
 target_link_libraries(crashwoc-nuworld PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+if(NOT VITA)
 # The renderer draws the game thread's frame packets, so it comes with the decomp.
 target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/profiles.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/view.c src/platform/input.c)
 file(GLOB nw_preview_pngs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews/*.png)
@@ -211,6 +223,7 @@ add_custom_command(OUTPUT ${nw_gen}/previews_manifest.c
   VERBATIM)
 target_sources(crashwoc-nuworld PRIVATE src/platform/previewsync.c ${nw_gen}/previews_manifest.c)
 target_compile_definitions(crashwoc-nuworld PRIVATE NW_WITH_GAME)
+endif()
 
 if(NUWORLD_FUZZ)
   add_executable(nuworld_fuzz_loaders tests/fuzz/fuzz_loaders.c)

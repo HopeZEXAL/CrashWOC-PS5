@@ -14,6 +14,16 @@
     type r = (expr); \
     _mm_setcsr(csr); \
     return r
+#elif defined(__arm__)
+#include "hle/fpscr.h"
+
+#define NW_NEAREST(type, expr) \
+    uint32_t fpscr = nw_fpscr_get(); \
+    nw_fpscr_set(0); \
+    type r = (expr); \
+    __asm__ volatile("" : "+w"(r)); \
+    nw_fpscr_set(fpscr); \
+    return r
 #else
 #define NW_NEAREST(type, expr) return (expr)
 #endif

@@ -57,4 +57,16 @@ void nw_srand(unsigned int seed);
 #define isnan nw_isnan
 #endif
 
+#ifdef __vita__
+/* The Vita's C library is newlib too: its names must not meet the game's copy. The stub headers' stdio.h comes first,
+ * before the units define a struct _reent of their own. */
+#include <errno.h>
+#include <stdio.h>
+#undef _REENT
+#undef errno
+#define _reent nw_ee_reent
+#define _impure_ptr nw_impure_ptr
+#define __errno nw_errno
+#endif
+
 #endif

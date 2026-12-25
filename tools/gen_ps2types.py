@@ -15,7 +15,7 @@ HEADER = "nw_ps2types.h"
 TEST_TABLE = "nw_ps2types_test.inc"
 INTS = {(1, True): "int8_t", (1, False): "uint8_t", (2, True): "int16_t", (2, False): "uint16_t",
         (4, True): "int32_t", (4, False): "uint32_t", (8, True): "int64_t", (8, False): "uint64_t",
-        (16, True): "__int128", (16, False): "unsigned __int128"}
+        (16, True): "nw_ps2_qword", (16, False): "nw_ps2_qword"}
 FLOATS = {4: "float", 8: "double"}
 
 
@@ -210,7 +210,9 @@ class Mirror:
                  "/* The PS2 layout of the decomp records: pointers and function pointers are u32",
                  " * PS2 addresses. */",
                  "#ifndef NW_PS2TYPES_H", "#define NW_PS2TYPES_H", "",
-                 "#include <stddef.h>", "#include <stdint.h>", ""]
+                 "#include <stddef.h>", "#include <stdint.h>", "",
+                 "#ifdef __SIZEOF_INT128__", "typedef unsigned __int128 nw_ps2_qword;", "#else",
+                 "typedef struct nw_ps2_qword { _Alignas(16) uint64_t lo; uint64_t hi; } nw_ps2_qword;", "#endif", ""]
         for rid in self.named:
             kind = self.records[rid]["kind"]
             lines.append(f"typedef {kind} {mirror_name(rid)} {mirror_name(rid)};")

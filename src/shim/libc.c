@@ -4,6 +4,11 @@
 
 #include "shim/shim.h"
 
+#ifdef __vita__ /* as port/nw_newlib.h */
+#define _impure_ptr nw_impure_ptr
+#define __errno nw_errno
+#endif
+
 /* The decomp's newlib srand, renamed by port/nw_newlib.h. */
 void nw_srand(unsigned int seed);
 

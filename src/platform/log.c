@@ -135,6 +135,8 @@ const char *nw_log_thread_name(void)
             WideCharToMultiByte(CP_UTF8, 0, wide, -1, name, sizeof(name), NULL, NULL);
             LocalFree(wide);
         }
+#elif defined(__vita__)
+        /* No getter in VitaSDK's pthread. */
 #elif defined(__PROSPERO__)
         /* The PS5's kernel keeps thread names, but no module a title links exports a getter. */
 #else

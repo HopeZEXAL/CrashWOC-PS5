@@ -8,7 +8,11 @@
 #include "platform/clock.h"
 
 /* The EE main thread's stack is the rest of RAM; the host gives each EE thread a generous fixed one. */
+#ifdef __vita__
+#define NW_GAME_STACK (4u << 20) /* 16 would be a large part of the console's memory */
+#else
 #define NW_GAME_STACK (16u << 20)
+#endif
 
 typedef int (*NwGameEntry)(int argc, char **argv);
 
@@ -54,6 +58,8 @@ _Noreturn void nw_game_fatal(const char *message);
 void nw_game_on_fatal(void (*fn)(const char *message));
 /* Called by NuPs2ScreenSwap for each swapped frame. */
 void nw_game_swap(void);
+/* fn runs on the game thread at each swap (the Vita's timing test); before the game starts. */
+void nw_game_on_swap(void (*fn)(void));
 /* Sets the EE FPU's float mode on a new host thread of an EE thread. */
 void nw_game_host_enter(void);
 

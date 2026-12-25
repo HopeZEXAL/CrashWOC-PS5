@@ -208,6 +208,8 @@ class View:
         if k in (T.CONSTANTARRAY, T.INCOMPLETEARRAY):
             count = canon.element_count if k == T.CONSTANTARRAY else 0
             return {"kind": "array", "count": count, "element": self.describe(t.element_type)}
+        if k == T.RECORD and self.ref(canon) == "struct u128": # a 32-bit host's
+            return {"kind": "u128", "signed": False, "size": 16}
         if k == T.RECORD:
             return {"kind": "record", "ref": self.ref(canon)}
         if k == T.ENUM:

@@ -1,6 +1,6 @@
 --- a/include/nu_types.h
 +++ b/include/nu_types.h
-@@ -1,6 +1,24 @@
+@@ -1,6 +1,28 @@
  #ifndef NU_TYPES_H
  #define NU_TYPES_H
  
@@ -16,7 +16,11 @@
 +typedef int32_t s32;
 +typedef uint64_t u64;
 +typedef int64_t s64;
++#ifdef __SIZEOF_INT128__
 +typedef unsigned __int128 u128;
++#else
++typedef struct u128 { _Alignas(16) uint64_t lo; uint64_t hi; } u128; /* 32-bit hosts: storage only */
++#endif
 +typedef uintptr_t nuintptr;
 +typedef intptr_t nusintptr;
 +
@@ -25,7 +29,7 @@
  typedef unsigned char u8;
  typedef signed char s8;
  typedef unsigned short u16;
-@@ -13,6 +31,8 @@ typedef unsigned int u128 __attribute__((mode(TI)));
+@@ -13,6 +35,8 @@ typedef unsigned int u128 __attribute__((mode(TI)));
  typedef unsigned int nuintptr;
  typedef signed int nusintptr;
  
