@@ -1,0 +1,219 @@
+#include "shaders.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+#include <psp2/kernel/modulemgr.h>
+#include <psp2/shacccg.h>
+
+#include "gpu_gxm.h"
+#include "platform/log.h"
+
+/* uLv is rows for row vectors, as four vectors so that no matrix convention matters. uMisc: the texcoords' offset, the
+ * fog's scale. The colour goes through a texcoord: past 1.0 it must not be clamped before the texture. */
+static const char nv_vs_out[] =
+    "    float4 out vPos : POSITION, float2 out vUv : TEXCOORD0, float4 out vCol : TEXCOORD1,\n"
+    "    float3 out vFog : TEXCOORD2)\n"
+    "{\n";
+
+static const char nv_vs_mesh[] =
+    "void main(float3 aPos, float2 aTex, float4 aCol,\n"
+    "    uniform float4 uLv[4], uniform float4 uMisc, uniform float4 uScale,\n";
+static const char nv_vs_mesh_body[] =
+    "    float4 p = uLv[0] * aPos.x + uLv[1] * aPos.y + uLv[2] * aPos.z + uLv[3];\n"
+    "    vUv = (aTex + uMisc.xy) * (1.0f / 4096.0f);\n";
+
+static const char nv_vs_clip[] =
+    "void main(float4 aPos, float2 aTex, float4 aCol, uniform float4 uMisc, uniform float4 uScale,\n";
+static const char nv_vs_clip_body[] =
+    "    float4 p = aPos;\n"
+    "    vUv = aTex;\n";
+
+static const char nv_vs_end[] =
+    "    vPos = p;\n"
+    "    vCol = aCol * uScale;\n"
+    "    vFog = float3((p.w - p.z) * uMisc.z, p.w * 0.25f, p.w);\n"
+    "}\n";
+
+static const char nv_fs[] =
+    "float4 main(float2 vUv : TEXCOORD0, float4 vCol : TEXCOORD1\n"
+    "#if FOG\n"
+    "    , float3 vFog : TEXCOORD2, uniform sampler2D uFog\n"
+    "#endif\n"
+    "#if TEX\n"
+    "    , uniform sampler2D uTex\n"
+    "#endif\n"
+    "#if TEST\n"
+    "    , uniform float uRef\n"
+    "#endif\n"
+    "    )\n"
+    "{\n"
+    "    float4 c = vCol;\n"
+    "#if TEX\n"
+    "    c *= tex2D(uTex, vUv);\n"
+    "#endif\n"
+    "#if TEST == 1\n"
+    "    if (c.a < uRef) discard;\n"
+    "#elif TEST == 2\n"
+    "    if (c.a >= uRef) discard;\n"
+    "#endif\n"
+    "#if FOG\n"
+    "    float4 f = tex2Dproj(uFog, vFog);\n"
+    "    c.rgb = min(c.rgb, float3(1.0f, 1.0f, 1.0f));\n"
+    "#if COLOURED\n"
+    "    c.rgb *= tex2Dproj(uFog, float3(vFog.x, vFog.y * 3.0f, vFog.z)).rgb;\n"
+    "#else\n"
+    "    c.rgb *= f.a;\n"
+    "#endif\n"
+    "#if FOG == 1\n"
+    "    c.rgb += f.rgb;\n"
+    "#endif\n"
+    "#endif\n"
+    "#if ASCOLOUR\n"
+    "    c.rgb = c.aaa;\n"
+    "#endif\n"
+    "    return c;\n"
+    "}\n";
+
+static SceShaccCgSourceFile nv_source = { "main.cg", NULL, 0 };
+
+static SceShaccCgSourceFile *nv_open(const char *name, const SceShaccCgSourceLocation *from,
+                                     const SceShaccCgCompileOptions *options, const char **error)
+{
+    (void)name, (void)from, (void)options, (void)error;
+    return &nv_source;
+}
+
+static bool nv_compiler(void)
+{
+    static int loaded;
+    static const char *const paths[] = {
+        "ur0:data/libshacccg.suprx", "ur0:data/external/libshacccg.suprx", "ux0:data/crashwoc-nuworld/libshacccg.suprx",
+    };
+    for (size_t i = 0; !loaded && i < SDL_arraysize(paths); i++) {
+        int id = sceKernelLoadStartModule(paths[i], 0, NULL, 0, NULL, NULL);
+        nw_log_info(NW_LOG_GFX, "%s: 0x%08x", paths[i], (unsigned)id);
+        if (id >= 0) {
+            loaded = 1;
+            sceShaccCgSetDefaultAllocator(malloc, free);
+        }
+    }
+    return loaded;
+}
+
+static void *nv_compile(const char *text, SceShaccCgTargetProfile profile, size_t *size, char *error, int esize)
+{
+    SceShaccCgCompileOptions options = { 0 };
+    SceShaccCgCallbackList callbacks = { 0 };
+    nv_source.text = text;
+    nv_source.size = (SceUInt32)strlen(text);
+    sceShaccCgInitializeCompileOptions(&options);
+    options.mainSourceFile = nv_source.fileName;
+    options.targetProfile = profile;
+    options.entryFunctionName = "main";
+    options.macroDefinitions = NULL;
+    options.useFx = 1;
+    options.optimizationLevel = 3;
+    options.useFastmath = 1;
+    options.useFastprecision = 0;
+    options.useFastint = 0;
+    sceShaccCgInitializeCallbackList(&callbacks, SCE_SHACCCG_TRIVIAL);
+    callbacks.openFile = nv_open;
+    const SceShaccCgCompileOutput *out = sceShaccCgCompileProgram(&options, &callbacks, 0);
+    void *program = NULL;
+    SDL_strlcpy(error, "The shader compiler gave no answer.", (size_t)esize);
+    if (out) {
+        for (int i = 0; i < out->diagnosticCount; i++) {
+            const SceShaccCgDiagnosticMessage *d = &out->diagnostics[i];
+            nw_log_warn(NW_LOG_GFX, "shader line %d: %s", d->location ? (int)d->location->lineNumber : 0, d->message);
+            if (d->level == SCE_SHACCCG_DIAGNOSTIC_LEVEL_ERROR) {
+                SDL_snprintf(error, (size_t)esize, "Shader line %d: %s",
+                             d->location ? (int)d->location->lineNumber : 0, d->message);
+            }
+        }
+        if (out->programData && out->programSize) {
+            program = SDL_malloc(out->programSize);
+            *size = out->programSize;
+            if (program) {
+                memcpy(program, out->programData, *size);
+            }
+        }
+        sceShaccCgDestroyCompileOutput(out);
+    }
+    if (!program) {
+        nw_log_error(NW_LOG_GFX, "shader not compiled: %s\n%s", error, text);
+    }
+    return program;
+}
+
+static uint64_t nv_hash(const char *text)
+{
+    uint64_t h = 0xCBF29CE484222325u;
+    for (; *text; text++) {
+        h = (h ^ (uint8_t)*text) * 0x100000001B3u;
+    }
+    return h;
+}
+
+/* Vertex programs first, then the fragment programs by NV_FS. */
+static void nv_source_of(int index, char *text, size_t size)
+{
+    if (index < NV_VS_COUNT) {
+        bool mesh = index == NV_VS_MESH;
+        SDL_snprintf(text, size, "%s%s%s%s", mesh ? nv_vs_mesh : nv_vs_clip, nv_vs_out,
+                     mesh ? nv_vs_mesh_body : nv_vs_clip_body, nv_vs_end);
+        return;
+    }
+    index -= NV_VS_COUNT;
+    int fx = index % NV_FX_COUNT, test = index / NV_FX_COUNT % 3, tex = index / NV_FX_COUNT / 3;
+    int fog = fx == NV_FX_MIX || fx == NV_FX_MIX_COLOURED ? 1 : fx == NV_FX_DIM || fx == NV_FX_DIM_COLOURED ? 2 : 0;
+    SDL_snprintf(text, size,
+                 "#define TEX %d\n#define TEST %d\n#define FOG %d\n#define COLOURED %d\n#define ASCOLOUR %d\n%s", tex, test,
+                 fog, fx == NV_FX_MIX_COLOURED || fx == NV_FX_DIM_COLOURED, fx == NV_FX_ALPHA, nv_fs);
+}
+
+bool nv_shaders_load(NvShaders *out, const char *dir, void (*progress)(int done, int total), char *error, int size)
+{
+    const int total = NV_VS_COUNT + NV_FS_COUNT;
+#ifdef NV_EMULATOR_SHADERS
+    nv_emulator_shaders(out);
+    return true;
+#endif
+    SDL_CreateDirectory(dir);
+    for (int i = 0; i < total; i++) {
+        static char text[4096];
+        char path[256];
+        size_t bytes = 0;
+        nv_source_of(i, text, sizeof(text));
+        SDL_snprintf(path, sizeof(path), "%s%016llx.gxp", dir, (unsigned long long)nv_hash(text));
+        void *program = SDL_LoadFile(path, &bytes);
+        if (program && sceGxmProgramCheck(program) < 0) {
+            SDL_free(program);
+            program = NULL;
+        }
+        if (!program) {
+            progress(i, total);
+            if (!nv_compiler()) {
+                SDL_strlcpy(error, "libshacccg.suprx is missing. Install it (the ShaRKF00D app does it) so that it is in "
+                                   "ur0:data/, and start this again.", (size_t)size);
+                return false;
+            }
+            uint64_t start = SDL_GetTicks();
+            program = nv_compile(text, i < NV_VS_COUNT ? SCE_SHACCCG_PROFILE_VP : SCE_SHACCCG_PROFILE_FP, &bytes, error,
+                                 size);
+            if (!program) {
+                return false;
+            }
+            nw_log_info(NW_LOG_GFX, "shader %d of %d compiled in %d ms, %d bytes", i + 1, total,
+                        (int)(SDL_GetTicks() - start), (int)bytes);
+            SDL_SaveFile(path, program, bytes);
+        }
+        if (i < NV_VS_COUNT) {
+            out->vs[i] = program;
+        } else {
+            out->fs[i - NV_VS_COUNT] = program;
+        }
+    }
+    return true;
+}

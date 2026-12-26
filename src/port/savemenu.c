@@ -209,6 +209,8 @@ void nw_savemenu_draw(struct cursor_s *cursor)
     if (menu != 22 && menu != 25 && menu != 28) { /* the result screens have none, as the Xbox's */
 #ifdef __PROSPERO__
         Text3D("PS5", 0.0f, 0.63f, 1.0f, 0.45f, 0.45f, 0.45f, 0, 0);
+#elif defined(__vita__)
+        Text3D("PS VITA", 0.0f, 0.63f, 1.0f, 0.45f, 0.45f, 0.45f, 0, 0);
 #else
         Text3D(nw_savemenu.deck ? "STEAM DECK" : "PC", 0.0f, 0.63f, 1.0f, 0.45f, 0.45f, 0.45f, 0, 0);
 #endif

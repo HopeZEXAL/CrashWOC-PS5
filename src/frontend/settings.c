@@ -449,8 +449,8 @@ void nw_settings_defaults(NwSettings *s)
     SDL_zero(s->gpu);
     SDL_strlcpy(s->gpu, "auto", sizeof(s->gpu));
     nw_controls_defaults(&s->controls);
-#ifdef __PROSPERO__
-    /* The PS5 port plays as the PS2 game plus a chosen few NuWorld changes; every one is still a switch in the menu. */
+#if defined(__PROSPERO__) || defined(__vita__)
+    /* The PS5 port, and the Vita's from it, plays as the PS2 game plus a chosen few NuWorld changes; every one is still a switch in the menu. */
     s->subtitles = true;
     s->hardware_speed = true;
     s->retail_menu = false; /* NuWorld title menu */
@@ -472,6 +472,9 @@ void nw_settings_defaults(NwSettings *s)
     s->level_previews = false;
     s->discord = false;
     s->updates = false;
+#ifdef __vita__
+    s->hardware_speed = false; /* its memory card takes long enough */
+#endif
     /* Video keeps NuWorld's defaults (fill the screen, far draw distance); the PS2's look is a switch away. */
 #endif
 }

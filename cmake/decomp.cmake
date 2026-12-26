@@ -226,8 +226,11 @@ endif()
 
 option(NUWORLD_BENCH "Build nuworld_bench, the Vita's timing test for a PC" OFF)
 if(NUWORLD_BENCH)
-  add_executable(nuworld_bench vita/tools/bench.c)
-  target_include_directories(nuworld_bench PRIVATE src)
+  add_executable(nuworld_bench vita/tools/bench.c vita/tools/gpu_gl.c vita/src/render.c vita/src/overlay.c
+    src/gfx/gl.c)
+  target_include_directories(nuworld_bench PRIVATE src vita/src vita/tools
+    ${CMAKE_CURRENT_BINARY_DIR}/_deps/sdl3-src/src/render)
+  target_compile_options(nuworld_bench PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_bench PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend nuworld_gfx
     nuworld_port SDL3::SDL3)
 endif()

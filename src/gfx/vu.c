@@ -729,40 +729,6 @@ void nw_vu_silhouette(bool skin, const float lv[16], uint32_t joints)
     }
 }
 
-NwVuProgram nw_vu_program(const char *package)
-{
-    static const struct {
-        const char *name;
-        NwVuProgram program;
-    } map[] = {
-        { "vu_load_tricu_mpg", NW_VU_TRICU },
-        { "vu_load_trica_mpg", NW_VU_TRICA },
-        { "vu_load_tricdv_mpg", NW_VU_TRICDV },
-        { "vu_load_xformuv_mpg", NW_VU_TRIXUV },
-        { "vu_load_fx2_mpg", NW_VU_TRICU }, /* its triangles at MSCAL 0x306: vertex colour, unlit */
-        { "vu_load_water_mpg", NW_VU_WATER },
-        { "vu_load_wateruv_mpg", NW_VU_WATERUV },
-        { "vu_load_glass_mpg", NW_VU_TRIGLASS },
-    };
-    for (size_t i = 0; package && i < SDL_arraysize(map); i++) {
-        if (strcmp(package, map[i].name) == 0) {
-            return map[i].program;
-        }
-    }
-    return NW_VU_TRIC;
-}
-
-NwVuProgram nw_vu_skin_program(const char *package)
-{
-    if (package && strcmp(package, "vu_load_tri_mpg") == 0) {
-        return NW_VU_SKIN;
-    }
-    if (package && strcmp(package, "vu_load_glass_mpg") == 0) {
-        return NW_VU_SKNGLASS;
-    }
-    return package && strcmp(package, "vu_load_xformuv_mpg") == 0 ? NW_VU_SKINXUV : NW_VU_PROGRAMS;
-}
-
 void nw_vu_skin(NwVuProgram program, uint32_t joints, uint32_t weights, uint32_t nweights)
 {
     glUniform1i(nw_vu[program].joints, (GLint)joints * 4);

@@ -1,0 +1,40 @@
+# CrashWOC-Vita
+
+*Crash Bandicoot: The Wrath of Cortex* (PS2) as a native PS Vita title: [CrashWOC-PS5](../README.md) and
+[CrashWOC: NuWorld](https://github.com/denzi-gh/crashwoc-nuworld), with a renderer of its own for the Vita's GPU. An early
+build: expect rough edges.
+
+**No game data is included.** You need a disc image of your own copy (the discs in the [main README](../README.md)).
+
+## Installing
+
+You need a Vita that runs homebrew (HENkaku or Ensō, with unsafe homebrew enabled) and `libshacccg.suprx` in `ur0:data/`
+(the ShaRKF00D app installs it).
+
+1. Install `CrashWOC-Vita.vpk` with VitaShell.
+2. Put the disc image (`.iso`, or `.bin` with its `.cue`) in `ux0:data/crashwoc-nuworld/import/`.
+3. Start it. The first start imports the disc (about 450 MB) and prepares the graphics; both happen once. The disc image can
+   be deleted afterwards.
+
+Saves, settings and the log (`nuworld.log`) are in `ux0:data/crashwoc-nuworld/`.
+
+## Controls
+
+The buttons are the PS2's. L and R are L1 and R1; the left and right halves of the touch screen are L2 and R2, its lower
+corners L3 and R3. SELECT + left on the D-pad shows the frame rate.
+
+## Not there yet
+
+- Water and glass are tinted but do not bend what is behind them; heat haze, the soft focus and the submarine's lamp beam
+- NuWorld's settings menu: `settings.toml` works, without a menu
+
+## Building
+
+[VitaSDK](https://vitasdk.org) and clang:
+
+    export VITASDK=/usr/local/vitasdk PATH=$VITASDK/bin:$PATH
+    cmake -S . -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=vita/cmake/vita.cmake -DCMAKE_BUILD_TYPE=Release
+    ninja -C build-vita
+
+`vita/src/render.c` turns the game's frames into draws, `gpu_gxm.c` draws them with sceGxm, and `vita/tools/gpu_gl.c` draws
+the same ones with OpenGL on a PC (`-DNUWORLD_BENCH=ON`, `BENCH_SHOT=<prefix>`), to look at the picture without a Vita.

@@ -2,6 +2,8 @@
 #ifndef NUWORLD_PORT_WIDE_H
 #define NUWORLD_PORT_WIDE_H
 
+#include <stdbool.h>
+
 #define NW_WIDE_MIN (4.0f / 3.0f)
 #define NW_WIDE_MAX (32.0f / 9.0f)
 
@@ -9,6 +11,9 @@
 void nw_wide_set(float aspect, float hud);
 /* The GS frame's width: 640 at 4:3, even so that its centre is a whole pixel. Any thread. */
 int nw_wide_width(void);
+/* The scenes' lists of what is hidden were made for 4:3. false (the default): the wider view draws everything they hide.
+ * true: only what reaches the picture's sides past 4:3, which is much less to draw. Before the game starts. */
+void nw_wide_keep_hidden(bool on);
 /* Asks the game thread for nw_wide_set(aspect, hud) at its next frame; the last request wins. Any thread. */
 void nw_wide_request(float aspect, float hud);
 /* Draw radii and the enemies' spawn radius in percent of retail's, from the next nw_wide_poll. Any thread. */

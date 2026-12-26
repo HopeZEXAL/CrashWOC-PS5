@@ -1,13 +1,25 @@
-# The Vita title: for now only the timing test. decomp.cmake links the game into it.
+# CrashWOC-Vita: the Vita title. decomp.cmake links the game into it.
 include($ENV{VITASDK}/share/vita.cmake REQUIRED)
 set(NW_VITA_TITLEID "NWCRASH01")
-add_executable(crashwoc-nuworld vita/src/timing.c vita/src/crash.c vita/src/screen.c vita/src/skin.c src/platform/log.c)
+add_executable(crashwoc-nuworld vita/src/main.c vita/src/crash.c vita/src/screen.c vita/src/overlay.c vita/src/render.c
+  vita/src/gpu_gxm.c vita/src/shaders.c src/platform/log.c src/platform/audio.c)
 set_target_properties(crashwoc-nuworld PROPERTIES LINKER_LANGUAGE CXX)
 target_include_directories(crashwoc-nuworld PRIVATE src vita/src ${CMAKE_CURRENT_BINARY_DIR}/_deps/sdl3-src/src/render)
 target_compile_options(crashwoc-nuworld PRIVATE -Wall -Wextra)
+# Only for an emulator, which has no shader compiler: a folder with an emulator_shaders.h (vita/src/gpu_gxm.h).
+set(NUWORLD_VITA_EMULATOR_SHADERS "" CACHE PATH "Vita: compiled shaders to test the renderer with in an emulator")
+if(NUWORLD_VITA_EMULATOR_SHADERS)
+  target_compile_definitions(crashwoc-nuworld PRIVATE NV_EMULATOR_SHADERS)
+  target_include_directories(crashwoc-nuworld PRIVATE ${NUWORLD_VITA_EMULATOR_SHADERS})
+endif()
 target_link_libraries(crashwoc-nuworld PRIVATE nuworld_frontend nuworld_gfx nuworld_port SDL3::SDL3
-  SceAppMgr_stub SceCtrl_stub SceDisplay_stub SceSysmem_stub ScePower_stub pthread m)
+  SceShaccCg_stub_weak SceGxm_stub SceTouch_stub SceAppMgr_stub SceCtrl_stub SceDisplay_stub SceSysmem_stub ScePower_stub
+  pthread m)
 # 365 MB for the application instead of 256.
 set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
 vita_create_self(eboot.bin crashwoc-nuworld UNSAFE)
-vita_create_vpk(nuworld-timing.vpk ${NW_VITA_TITLEID} eboot.bin VERSION 00.02 NAME "NuWorld timing test")
+vita_create_vpk(CrashWOC-Vita.vpk ${NW_VITA_TITLEID} eboot.bin VERSION 00.10 NAME "CrashWOC-Vita"
+  FILE vita/title/icon0.png sce_sys/icon0.png
+  FILE vita/title/bg0.png sce_sys/livearea/contents/bg0.png
+  FILE vita/title/startup.png sce_sys/livearea/contents/startup.png
+  FILE vita/title/template.xml sce_sys/livearea/contents/template.xml)

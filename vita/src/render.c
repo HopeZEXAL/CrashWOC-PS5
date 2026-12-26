@@ -1,0 +1,909 @@
+#include "render.h"
+
+#include <math.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+#include "data/image_tables.h"
+#include "gfx/vu.h"
+#include "gpu.h"
+#include "overlay.h"
+#include "platform/log.h"
+
+/* Everything but the plain triangle geoms (nine draws in ten) is transformed here and drawn in clip space. */
+typedef float nv4 __attribute__((vector_size(16)));
+
+static struct {
+    const NwPacket *p;
+    uint64_t seq;
+    NwGpuJob *jobs;
+    uint32_t jobcap;
+    int width, height; /* the back buffer's, in GS pixels */
+    bool back;         /* the draws go to the back buffer; the other targets are not made yet */
+    const NwWaves *waves;
+    float (*joints)[16];
+    uint32_t jointcap;
+    uint32_t fog_end; /* the draws before this command are under the frame's fog */
+    uint32_t cmd;
+    struct {
+        const NwGpuTex *tex, *clut;
+        unsigned gpu;
+    } recoloured[32]; /* textures under another's palette (the character shadows) */
+    NvStats stats;
+} nv = { .width = 640, .height = 256, .back = true };
+
+static nv4 nv_load(const float *p)
+{
+    nv4 v;
+    memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+bool nv_render_init(void)
+{
+    return nv_gpu_init();
+}
+
+const NwPacket *nv_render_packet(void)
+{
+    return nv.p;
+}
+
+NvStats nv_render_stats(void)
+{
+    return nv.stats;
+}
+
+static void nv_recoloured_free(const NwGpuTex *t)
+{
+    for (size_t i = 0; i < SDL_arraysize(nv.recoloured); i++) {
+        if (nv.recoloured[i].gpu && (nv.recoloured[i].tex == t || nv.recoloured[i].clut == t)) {
+            nv_gpu_texture_free(nv.recoloured[i].gpu);
+            nv.recoloured[i].gpu = 0;
+        }
+    }
+}
+
+static unsigned nv_recoloured(const NwGpuTex *t, const NwGpuTex *clut)
+{
+    size_t slot = SDL_arraysize(nv.recoloured);
+    for (size_t i = 0; i < SDL_arraysize(nv.recoloured); i++) {
+        if (!nv.recoloured[i].gpu) {
+            slot = i;
+        } else if (nv.recoloured[i].tex == t && nv.recoloured[i].clut == clut) {
+            return nv.recoloured[i].gpu;
+        }
+    }
+    if (slot == SDL_arraysize(nv.recoloured) || !t->tex.nlevels || !t->tex.ncolours || !clut->tex.ncolours) {
+        return 0;
+    }
+    nv.recoloured[slot].tex = t;
+    nv.recoloured[slot].clut = clut;
+    return nv.recoloured[slot].gpu = nv_gpu_texture(&t->tex, &clut->tex);
+}
+
+static void nv_job(const NwGpuJob *job)
+{
+    NwGpuMesh *m = job->obj;
+    NwGpuTex *t = job->obj;
+    NwGpuSkin *sk = job->obj;
+    NwGpuSprites *sp = job->obj;
+    switch (job->op) {
+    case NW_GPU_UPLOAD_MESH:
+        if (m->mesh.nverts && m->mesh.ntris) {
+            m->vbo = nv_gpu_buffer(m->mesh.verts, (size_t)m->mesh.nverts * sizeof(*m->mesh.verts));
+            m->ibo = nv_gpu_indices(m->mesh.tris, m->mesh.ntris * 3, m->mesh.nverts);
+        }
+        break;
+    case NW_GPU_UPLOAD_TEX:
+        t->gl.index = t->tex.nlevels ? nv_gpu_texture(&t->tex, NULL) : 0;
+        break;
+    case NW_GPU_UPLOAD_SKIN:
+        if (sk->skin.nverts && sk->skin.ntris) {
+            sk->ibo = nv_gpu_indices(sk->skin.tris, sk->skin.ntris * 3, sk->skin.nverts);
+        }
+        break;
+    case NW_GPU_UPLOAD_SPRITES:
+        break;
+    case NW_GPU_FREE_MESH:
+        nv_gpu_buffer_free(m->vbo);
+        nv_gpu_buffer_free(m->ibo);
+        nw_vif_free(&m->mesh);
+        SDL_free(m);
+        break;
+    case NW_GPU_FREE_TEX:
+        nv_recoloured_free(t);
+        nv_gpu_texture_free(t->gl.index);
+        nw_tex_free(&t->tex);
+        SDL_free(t);
+        break;
+    case NW_GPU_FREE_SKIN:
+        nv_gpu_buffer_free(sk->ibo);
+        nw_vif_skin_free(&sk->skin);
+        SDL_free(sk);
+        break;
+    case NW_GPU_FREE_SPRITES:
+        nw_vif_sprites_free(&sp->sprites);
+        SDL_free(sp);
+        break;
+    case NW_GPU_FREE_HOST:
+        SDL_free(job->obj);
+        break;
+    }
+}
+
+static void nv_mul(float out[16], const float a[16], const float b[16])
+{
+    nv4 b0 = nv_load(b), b1 = nv_load(b + 4), b2 = nv_load(b + 8), b3 = nv_load(b + 12), t[4];
+    for (int i = 0; i < 4; i++) {
+        t[i] = b0 * a[i * 4] + b1 * a[i * 4 + 1] + b2 * a[i * 4 + 2] + b3 * a[i * 4 + 3];
+    }
+    memcpy(out, t, sizeof(t));
+}
+
+/* As backend.c's nw_be_gs: GS coordinates to clip space. */
+static void nv_gs(const NwView *v, float g[16])
+{
+    memset(g, 0, 16 * sizeof(float));
+    g[0] = 1.0f / (8.0f * (float)nv.width);
+    g[5] = -1.0f / (8.0f * (float)nv.height);
+    g[10] = -2.0f / 8388607.0f;
+    g[12] = -(float)v->xyoffset[0] / (8.0f * (float)nv.width) - 1.0f;
+    g[13] = (float)v->xyoffset[1] / (8.0f * (float)nv.height) + 1.0f;
+    g[14] = 1.0f;
+    g[15] = 1.0f;
+}
+
+static void nv_screen(const NwView *v, float out[16])
+{
+    float g[16];
+    nv_gs(v, g);
+    nv_mul(out, v->vs, g);
+}
+
+typedef struct NvMaterial {
+    NwMtlState gs;
+    float diffuse[4], uvoff[2], row[2], vu[8];
+    const NwGpuTex *tex;
+    unsigned gpu;       /* tex's, or a recoloured one */
+    const NwSurf *surf; /* it reads the frame: drawn as a tint over what is there, without the ripples */
+} NvMaterial;
+
+static NvMaterial nv_material(const NwCmd *c)
+{
+    NvMaterial m = { .gs = { .ztst = 2 } };
+    if (c->mtl != NW_MTL_NONE) {
+        const NwMtlSnap *s = &nv.p->mtls[c->mtl];
+        m.gs = s->gs;
+        memcpy(m.diffuse, s->diffuse, sizeof(m.diffuse));
+        memcpy(m.vu, s->vu, sizeof(m.vu));
+        m.uvoff[0] = s->vu[0];
+        m.uvoff[1] = s->vu[1];
+        m.row[0] = (float)s->row[0];
+        m.row[1] = (float)s->row[1];
+        m.tex = s->surf.addr ? NULL : s->tex;
+        m.gpu = m.tex ? m.tex->gl.index : 0;
+        m.surf = s->surf.addr ? &s->surf : NULL;
+    }
+    return m;
+}
+
+/* The passes a material's test needs, as nw_mtl_passes; the GS's units (0x80 = 1.0) go into the colour's scale. */
+static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvState out[2])
+{
+    NvState s = { .zalways = m->gs.ztst < 2, .zwrite = !m->gs.zmsk, .alpha_write = true };
+    const int32_t *sc = nv.p->views[c->view].scissor;
+    s.scissor[0] = SDL_clamp(sc[0] * NV_WIDTH / nv.width, 0, NV_WIDTH - 1);
+    s.scissor[1] = SDL_clamp(sc[1] * NV_HEIGHT / nv.height, 0, NV_HEIGHT - 1);
+    s.scissor[2] = SDL_clamp((sc[2] + 1) * NV_WIDTH / nv.width - 1, 0, NV_WIDTH - 1);
+    s.scissor[3] = SDL_clamp((sc[3] + 1) * NV_HEIGHT / nv.height - 1, 0, NV_HEIGHT - 1);
+    s.blend = m->gs.abe && nw_mtl_blend(m->gs.alpha, &s.mode);
+    s.tex = m->gpu;
+    s.clamp_u = m->gs.wms != 0;
+    s.clamp_v = m->gs.wmt != 0;
+    s.linear = m->gs.mmag != 0;
+    float rgb = s.tex ? 255.0f / 128.0f : 1.0f;
+    s.scale[0] = s.scale[1] = s.scale[2] = rgb;
+    s.scale[3] = s.tex ? 255.0f / 128.0f * 255.0f / 128.0f : 255.0f / 128.0f;
+    s.ref = ((float)m->gs.aref - 0.5f) / 128.0f;
+    if (nv.cmd < nv.fog_end && !(s.blend && s.mode.as_colour)) {
+        s.fog = s.blend && s.mode.dst == NW_BLEND_ONE ? NV_FOG_DIM : NV_FOG_MIX;
+    }
+    if (m->surf) { /* nv_tint made its colours */
+        s.blend = s.twice = true;
+        s.zwrite = false;
+        s.fog = NV_FOG_NONE;
+        s.scale[0] = s.scale[1] = s.scale[2] = s.scale[3] = 1.0f;
+        out[0] = s;
+        return 1;
+    }
+    out[0] = s;
+    /* Every material's test is GEQUAL in the game's data. */
+    if (!m->gs.ate || m->gs.atst == 1 || m->gs.aref == 0) {
+        return 1;
+    }
+    bool additive = s.blend && s.mode.dst == NW_BLEND_ONE;
+    if (m->gs.afail & 1 && (m->gs.zmsk || additive)) {
+        out[0].zwrite = false; /* both passes write the colour alone */
+        return 1;
+    }
+    out[0].test = NV_TEST_PASS;
+    if (!(m->gs.afail & 1)) {
+        return 1;
+    }
+    out[1] = s;
+    out[1].test = NV_TEST_FAIL;
+    out[1].zwrite = out[1].alpha_write = false;
+    return 2;
+}
+
+/* A copy of the frame x colour, laid over the frame it came from: what is there x (1 + alpha x (colour - 1)). */
+static void nv_tint(const NvMaterial *m, NvVertex *v, uint32_t n)
+{
+    bool mix = m->gs.abe && m->gs.alpha == 0x44;
+    for (uint32_t i = 0; i < n; i++) {
+        float a = mix ? SDL_min((float)v[i].col[3] / 128.0f, 1.0f) : 1.0f;
+        for (int k = 0; k < 3; k++) {
+            float t = 1.0f + a * ((float)v[i].col[k] / 128.0f - 1.0f);
+            v[i].col[k] = (uint8_t)(t * 127.5f + 0.5f);
+        }
+    }
+}
+
+static void nv_draw(const NwCmd *c, const NvMaterial *m, NvVertex *v, uint32_t n, unsigned idx, uint32_t nidx)
+{
+    if (m->surf) {
+        nv_tint(m, v, n);
+    }
+    NvState s[2];
+    uint32_t passes = nv_states(c, m, s);
+    for (uint32_t k = 0; k < passes; k++) {
+        nv_gpu_draw(&s[k], v, n, idx, nidx);
+        nv.stats.draws++;
+        nv.stats.tris += nidx / 3;
+    }
+}
+
+static void nv_clear(const NwCmd *c)
+{
+    NvMaterial m = { .gs = { .ztst = 1, .zmsk = !(c->clear.mask & 2) } };
+    NvState s[2];
+    nv_states(c, &m, s);
+    if (!(c->clear.mask & 1)) { /* Z alone: a blend that keeps the colour */
+        s[0].blend = true;
+        s[0].mode = (NwMtlBlend){ NW_BLEND_ADD, NW_BLEND_ZERO, NW_BLEND_ONE, false };
+    }
+    NvVertex *v = nv_gpu_verts(4);
+    if (!v) {
+        return;
+    }
+    float z = 1.0f - 2.0f * (float)c->clear.z / 8388607.0f;
+    s[0].scale[3] = 1.0f;
+    for (int k = 0; k < 4; k++) {
+        v[k] = (NvVertex){ { k & 1 ? 1.0f : -1.0f, k & 2 ? -1.0f : 1.0f, z, 1.0f }, { 0 }, { 0 } };
+        memcpy(v[k].col, c->clear.rgba, 4);
+    }
+    nv_gpu_draw(&s[0], v, 4, NV_QUADS, 6);
+}
+
+static void nv_rect(const NwCmd *c)
+{
+    NvMaterial m = nv_material(c);
+    float g[16];
+    NvVertex *v = nv_gpu_verts(4);
+    if (!v) {
+        nv.stats.dropped++;
+        return;
+    }
+    nv_gs(&nv.p->views[c->view], g);
+    for (int k = 0; k < 4; k++) {
+        float x = (float)c->rect.xy[k & 1 ? 2 : 0], y = (float)c->rect.xy[k & 2 ? 3 : 1];
+        v[k] = (NvVertex){ { x * g[0] + g[12], y * g[5] + g[13], 1.0f, 1.0f },
+                           { c->rect.st[k & 1 ? 2 : 0], c->rect.st[k & 2 ? 3 : 1] }, { 0 } };
+        memcpy(v[k].col, c->rect.rgba, 4);
+    }
+    nv_draw(c, &m, v, 4, NV_QUADS, 6);
+}
+
+static uint8_t nv_byte(float v)
+{
+    return (uint8_t)(v < 0.0f ? 0.0f : v > 255.0f ? 255.0f : v);
+}
+
+/* A triangle geom's vertex through its program (gfx/vu.c's vertex shader). */
+typedef struct NvLit {
+    NwVuObject o;
+    NwVuProgram program;
+    const NvMaterial *m;
+    float row[2];
+} NvLit;
+
+static void nv_light(const NvLit *l, const float n[3], float lit[3])
+{
+    const NwVuObject *o = &l->o;
+    lit[0] = o->ambient[0];
+    lit[1] = o->ambient[1];
+    lit[2] = o->ambient[2];
+    for (int i = 0; i < 3; i++) {
+        float d = o->lightdir[i][0] * n[0] + o->lightdir[i][1] * n[1] + o->lightdir[i][2] * n[2];
+        if (d > 0.0f) {
+            for (int k = 0; k < 3; k++) {
+                lit[k] += o->lightcol[i][k] * d;
+            }
+        }
+    }
+}
+
+static void nv_vertex(const NvLit *l, NvVertex *to, const float pos[4], const float tex[4], const uint8_t col[4])
+{
+    NvVertex vertex, *out = &vertex;
+    const NvMaterial *m = l->m;
+    const float *lv = l->o.lv;
+    float n[3] = { pos[3], tex[2] / 4096.0f, tex[3] / 4096.0f }, y = pos[1], lit[3];
+    out->uv[0] = (tex[0] + l->row[0]) / 4096.0f;
+    out->uv[1] = (tex[1] + l->row[1]) / 4096.0f;
+    memcpy(out->col, col, 4);
+    switch (l->program) {
+    case NW_VU_TRIC:
+        nv_light(l, n, lit);
+        for (int k = 0; k < 3; k++) {
+            out->col[k] = nv_byte((float)col[k] + m->diffuse[k] * lit[k]);
+        }
+        break;
+    case NW_VU_TRICDV:
+        nv_light(l, n, lit);
+        for (int k = 0; k < 3; k++) {
+            out->col[k] = nv_byte((float)col[k] * lit[k]);
+        }
+        out->uv[0] += m->uvoff[0];
+        out->uv[1] += m->uvoff[1];
+        break;
+    case NW_VU_TRICA:
+        out->col[3] = 0; /* the lights' w is 0 */
+        break;
+    case NW_VU_TRIXUV:
+    case NW_VU_TRIGLASS:
+        for (int k = 0; k < 4; k++) {
+            out->col[k] = nv_byte(m->diffuse[k]);
+        }
+        for (int k = 0; k < 2; k++) {
+            const float *u = l->o.uv[k];
+            out->uv[k] = u[0] * n[0] + u[1] * n[1] + u[2] * n[2] + l->o.uv[3][k];
+        }
+        break;
+    case NW_VU_WATER:
+    case NW_VU_WATERUV: {
+        const float *wave = nv.waves ? nv.waves->wave[(int)tex[2] & 31] : (const float[4]){ 0 };
+        y += wave[3];
+        if (l->program == NW_VU_WATER) {
+            for (int k = 0; k < 4; k++) {
+                out->col[k] = nv_byte(m->diffuse[k]);
+            }
+            out->uv[0] = out->uv[1] = 0.0f;
+        }
+        out->uv[0] += wave[0] * m->vu[2];
+        out->uv[1] += wave[1] * m->vu[2];
+        break;
+    }
+    default:
+        break;
+    }
+    nv4 r = nv_load(lv) * pos[0] + nv_load(lv + 4) * y + nv_load(lv + 8) * pos[2] + nv_load(lv + 12);
+    memcpy(out->pos, &r, sizeof(r));
+    *to = vertex;
+}
+
+static void nv_object(const NwCmd *c, NwVuProgram program, NwVuObject *o)
+{
+    float screen[16];
+    nv_screen(&nv.p->views[c->view], screen);
+    nw_vu1init(o, c->local, screen);
+    if (c->light == NW_LIGHT_NONE) {
+        return;
+    }
+    if (program == NW_VU_TRIXUV || program == NW_VU_SKINXUV || program == NW_VU_TRIGLASS || program == NW_VU_SKNGLASS) {
+        nw_vu1init_uv(o, c->local, &nv.p->lights[c->light]);
+    } else {
+        nw_vu1init_lights(o, c->local, &nv.p->lights[c->light]);
+    }
+}
+
+/* water.vsm's texcoords go by the pixel, not the surface: w 1 makes them linear across the screen. */
+static void nv_water_uv(const NwCmd *c, const NvMaterial *m, NvVertex *v, uint32_t n)
+{
+    const NwView *view = &nv.p->views[c->view];
+    for (uint32_t i = 0; i < n; i++) {
+        float w = v[i].pos[3];
+        if (w <= 0.0f) {
+            continue;
+        }
+        float gs[2] = { (v[i].pos[0] / w + 1.0f) * 8.0f * (float)nv.width + (float)view->xyoffset[0],
+                        (1.0f - v[i].pos[1] / w) * 8.0f * (float)nv.height + (float)view->xyoffset[1] };
+        for (int k = 0; k < 2; k++) {
+            float scale = m->vu[4 + k], size = m->vu[6 + k];
+            v[i].uv[k] = SDL_min((gs[k] + size * 8.0f - 32768.0f) * scale + v[i].uv[k], (size - 1.0f) * scale * 16.0f);
+        }
+        if (w > 0.01f) {
+            v[i].pos[0] /= w;
+            v[i].pos[1] /= w;
+            v[i].pos[2] /= w;
+            v[i].pos[3] = 1.0f;
+        }
+    }
+}
+
+static void nv_mesh(const NwCmd *c)
+{
+    const NwGpuMesh *mesh = c->mesh;
+    const NwVuProg *mpg = c->mpg;
+    if (!mesh || !mesh->vbo || !mesh->ibo) {
+        return;
+    }
+    NwVuProgram program = nw_vu_program(mpg ? mpg->name : NULL);
+    NvMaterial m = nv_material(c);
+    NvLit l = { .program = program, .m = &m };
+    if (mesh->mesh.uvrow) {
+        l.row[0] = m.row[0];
+        l.row[1] = m.row[1];
+    }
+    uint32_t nidx = mesh->mesh.ntris * 3;
+    unsigned ibo = mesh->ibo;
+    if (c->op == NW_CMD_DRAW_OT) {
+        nidx = c->count;
+        ibo = c->first + nidx <= nv.p->nidx ? nv_gpu_frame_indices(nv.p->idx + c->first, nidx) : 0;
+        if (!ibo) {
+            nv.stats.dropped++;
+            return;
+        }
+    }
+    nv_object(c, program, &l.o);
+    if (program == NW_VU_TRICU && !m.surf) {
+        NvState s[2];
+        uint32_t passes = nv_states(c, &m, s);
+        for (uint32_t k = 0; k < passes; k++) {
+            nv_gpu_draw_mesh(&s[k], l.o.lv, l.row, mesh->vbo, ibo, nidx);
+            nv.stats.draws++;
+            nv.stats.tris += nidx / 3;
+        }
+        return;
+    }
+    NvVertex *v = nv_gpu_verts(mesh->mesh.nverts);
+    if (!v) {
+        nv.stats.dropped++;
+        return;
+    }
+    for (uint32_t i = 0; i < mesh->mesh.nverts; i++) {
+        const NwVifVertex *in = &mesh->mesh.verts[i];
+        const float tex[4] = { in->tex[0], in->tex[1], in->tex[2], in->tex[3] };
+        nv_vertex(&l, &v[i], in->pos, tex, in->col);
+    }
+    if (program == NW_VU_WATER && !m.surf) {
+        nv_water_uv(c, &m, v, mesh->mesh.nverts);
+    }
+    nv_draw(c, &m, v, mesh->mesh.nverts, ibo, nidx);
+}
+
+static void nv_skin(const NwCmd *c)
+{
+    const NwGpuSkin *s = c->skin;
+    const NwVuProg *mpg = c->mpg;
+    NwVuProgram program = nw_vu_skin_program(mpg ? mpg->name : NULL);
+    if (!s || !s->ibo || program == NW_VU_PROGRAMS || c->first + c->count > nv.p->njoints || !c->count ||
+        c->weights + c->nweights > nv.p->nweights) {
+        return;
+    }
+    NvMaterial m = nv_material(c);
+    NvVertex *out = nv_gpu_verts(s->skin.nverts);
+    if (!out) {
+        nv.stats.dropped++;
+        return;
+    }
+    if (c->count > nv.jointcap) {
+        float (*grown)[16] = SDL_realloc(nv.joints, (size_t)c->count * sizeof(*grown));
+        if (!grown) {
+            return;
+        }
+        nv.joints = grown;
+        nv.jointcap = c->count;
+    }
+    NvLit l = { .program = program, .m = &m };
+    nv_object(c, program, &l.o);
+    const float (*joints)[16] = (const float (*)[16])&nv.p->joints[c->first];
+    for (uint32_t j = 0; j < c->count; j++) {
+        /* The palette's last column is not meant to count: the VU transforms by three rows and adds the fourth. */
+        float jm[16];
+        memcpy(jm, joints[j], sizeof(jm));
+        jm[3] = jm[7] = jm[11] = 0.0f;
+        jm[15] = 1.0f;
+        nv_mul(nv.joints[j], jm, l.o.lv);
+    }
+    const float *weights = c->nweights ? &nv.p->weights[c->weights] : NULL;
+    const uint8_t base[4] = { nv_byte(m.diffuse[0]), nv_byte(m.diffuse[1]), nv_byte(m.diffuse[2]), nv_byte(m.diffuse[3]) };
+    for (uint32_t i = 0; i < s->skin.nverts; i++) {
+        const NwVifSkinVertex *v = &s->skin.verts[i];
+        __builtin_prefetch(v + 3);
+        float q[3] = { v->pos[0], v->pos[1], v->pos[2] };
+        for (uint32_t k = 0; weights && k < v->ndeltas; k++) {
+            const float *d = s->skin.deltas[v->delta + k];
+            if ((uint32_t)d[3] < c->nweights) {
+                float w = weights[(uint32_t)d[3]];
+                q[0] += w * d[0];
+                q[1] += w * d[1];
+                q[2] += w * d[2];
+            }
+        }
+        /* The weights need not add up to one, and an empty one can come before the last. */
+        nv4 p = { 0 };
+        float rest = 1.0f;
+        for (int k = 0; k < 8; k++) {
+            if (v->weight[k] && v->joint[k] < c->count) {
+                rest -= (float)v->weight[k] * (1.0f / 32768.0f);
+                const float *j = nv.joints[v->joint[k]];
+                nv4 r = nv_load(j) * q[0] + nv_load(j + 4) * q[1] + nv_load(j + 8) * q[2] + nv_load(j + 12);
+                p += r * ((float)v->weight[k] * (1.0f / 32768.0f));
+            }
+        }
+        p += nv_load(l.o.lv + 12) * rest;
+        NvVertex o;
+        memcpy(o.pos, &p, sizeof(p));
+        memcpy(o.col, base, 4);
+        const float *nj = joints[v->nrmjoint < c->count ? v->nrmjoint : 0];
+        nv4 nr = nv_load(nj) * v->nrm[0] + nv_load(nj + 4) * v->nrm[1] + nv_load(nj + 8) * v->nrm[2];
+        const float n[3] = { nr[0], nr[1], nr[2] };
+        if (program == NW_VU_SKIN) {
+            float lit[3];
+            nv_light(&l, n, lit);
+            for (int k = 0; k < 3; k++) {
+                o.col[k] = nv_byte(m.diffuse[k] * lit[k]);
+            }
+            o.uv[0] = v->uv[0] + m.uvoff[0];
+            o.uv[1] = v->uv[1] + m.uvoff[1];
+        } else {
+            for (int k = 0; k < 2; k++) {
+                const float *u = l.o.uv[k];
+                o.uv[k] = u[0] * n[0] + u[1] * n[1] + u[2] * n[2] + l.o.uv[3][k];
+            }
+        }
+        out[i] = o;
+    }
+    nv.stats.skin_verts += s->skin.nverts;
+    nv_draw(c, &m, out, s->skin.nverts, s->ibo, s->skin.ntris * 3);
+}
+
+/* faceon: corner sizes in GS units scaled by VU 0x16; facey: along the camera's right in local space. */
+static void nv_sprites(const NwCmd *c)
+{
+    const NwGpuSprites *s = c->sprites;
+    NvMaterial m = nv_material(c);
+    uint32_t n = s ? s->sprites.count : 0;
+    NvVertex *v = n && !m.surf ? nv_gpu_verts(n * 4) : NULL;
+    if (!v) {
+        nv.stats.dropped += n != 0;
+        return;
+    }
+    const NwView *view = &nv.p->views[c->view];
+    float screen[16], lv[16], dir[3] = { 0 };
+    nv_screen(view, screen);
+    nv_mul(lv, c->local, screen);
+    if (s->sprites.facey) {
+        float len = 0.0f;
+        for (int r = 0; r < 3; r++) {
+            dir[r] = c->local[r * 4] * view->faceon[0] + c->local[r * 4 + 2] * view->faceon[2];
+            len += dir[r] * dir[r];
+        }
+        for (int r = 0; r < 3; r++) {
+            dir[r] /= sqrtf(len);
+        }
+    }
+    float sx = view->faceon[1] / (8.0f * (float)nv.width), sy = -view->faceon[3] / (8.0f * (float)nv.height);
+    nv4 r0 = nv_load(lv), r1 = nv_load(lv + 4), r2 = nv_load(lv + 8), r3 = nv_load(lv + 12);
+    for (uint32_t i = 0; i < n; i++) {
+        const NwVifSprite *sp = &s->sprites.sprites[i];
+        nv4 p = r0 * sp->pos[0] + r1 * sp->pos[1] + r2 * sp->pos[2] + r3;
+        for (int k = 0; k < 4; k++) {
+            float cx = k & 1 ? -1.0f : 1.0f, cy = k & 2 ? -1.0f : 1.0f;
+            nv4 q = p;
+            if (s->sprites.facey) {
+                float w = -cx * sp->size[0], h = cy * sp->size[1];
+                q += r0 * (w * dir[0]) + r1 * (w * dir[1] + h) + r2 * (w * dir[2]);
+            } else {
+                q += (nv4){ cx * sp->size[0] * sx, cy * sp->size[1] * sy, 0.0f, 0.0f };
+            }
+            NvVertex o = { .uv = { (float)(k & 1), (float)(k >> 1) } };
+            memcpy(o.pos, &q, sizeof(q));
+            memcpy(o.col, sp->col, 4);
+            v[i * 4 + (uint32_t)k] = o;
+        }
+    }
+    nv_draw(c, &m, v, n * 4, NV_QUADS, n * 6);
+}
+
+static void nv_verts(const NwCmd *c)
+{
+    NvMaterial m = nv_material(c);
+    if (c->alpha) {
+        m.gs.alpha = (uint8_t)c->alpha;
+    }
+    if (c->clut && m.tex) {
+        m.gpu = nv_recoloured(m.tex, c->clut);
+    }
+    if (c->zclut && nv.fog_end) {
+        return; /* in the draws already */
+    }
+    if (c->zclut || c->exact || c->stencil || c->silhouette || c->first + c->count > nv.p->nverts ||
+        !c->count) {
+        nv.stats.dropped++;
+        return;
+    }
+    NvVertex *v = nv_gpu_verts(c->count);
+    if (!v) {
+        nv.stats.dropped++;
+        return;
+    }
+    const NwVuSpriteVertex *in = nv.p->verts + c->first;
+    const NwVuProg *mpg = c->mpg;
+    NvLit l = { .program = NW_VU_TRICU, .m = &m };
+    float sx = 1.0f / (8.0f * (float)nv.width), sy = -1.0f / (8.0f * (float)nv.height);
+    if (c->mode == NW_VERTS_GS) {
+        memset(&l.o, 0, sizeof(l.o));
+        nv_gs(&nv.p->views[c->view], l.o.lv);
+        l.o.lv[12] += 1.0f / (float)nv.width;
+        l.o.lv[13] -= 1.0f / (float)nv.height;
+    } else {
+        l.program = c->mode == NW_VERTS_SPRITE ? NW_VU_TRICU : nw_vu_program(mpg ? mpg->name : NULL);
+        nv_object(c, l.program, &l.o);
+    }
+    for (uint32_t i = 0; i < c->count; i++) {
+        NvVertex o;
+        nv_vertex(&l, &o, in[i].pos, in[i].tex, in[i].col);
+        if (c->mode == NW_VERTS_SPRITE) {
+            o.uv[0] = in[i].tex[0];
+            o.uv[1] = in[i].tex[1];
+            o.pos[0] += (1.0f - 2.0f * in[i].tex[0]) * in[i].tex[2] * sx;
+            o.pos[1] += (1.0f - 2.0f * in[i].tex[1]) * in[i].tex[3] * sy;
+        }
+        v[i] = o;
+    }
+    nv_draw(c, &m, v, c->count, NV_ORDER, c->count);
+}
+
+/* ptl.vsm: the entry rate * (time - birth) gives the corners' offsets; dead before birth or past 62.9. */
+static void nv_particles(const NwCmd *c)
+{
+    NvMaterial m = nv_material(c);
+    if (m.surf || c->ptllist >= nv.p->nptllists || c->first + c->count > nv.p->nptls || !c->count) {
+        return;
+    }
+    const NwPtlList *l = &nv.p->ptllists[c->ptllist];
+    const NwPtl *ptl = &nv.p->ptls[c->first];
+    uint32_t live = 0;
+    for (uint32_t i = 0; i < c->count; i++) {
+        float t = l->head[3] - ptl[i].birth;
+        live += t >= 0.0f && ptl[i].rate * t <= 62.9f;
+    }
+    NvVertex *v = live ? nv_gpu_verts(live * 4) : NULL;
+    if (!v) {
+        nv.stats.dropped += live != 0;
+        return;
+    }
+    NwVuObject obj;
+    nv_object(c, NW_VU_PTL, &obj);
+    const float *lv = obj.lv;
+    nv4 r0 = nv_load(lv), r1 = nv_load(lv + 4), r2 = nv_load(lv + 8), r3 = nv_load(lv + 12);
+    float sx = 1.0f / (8.0f * (float)nv.width), sy = -1.0f / (8.0f * (float)nv.height);
+    float su = 0.0f, sv = 0.0f;
+    if (m.tex && m.tex->tex.nlevels) {
+        su = 1.0f / (16.0f * (float)m.tex->tex.levels[0].width);
+        sv = 1.0f / (16.0f * (float)m.tex->tex.levels[0].height);
+    }
+    /* The shader's (word 1 or 2, xy or zw) by corner: 1 xy, 2 xy, 1 zw, 2 zw. */
+    static const uint8_t uvs[4] = { 0, 2, 1, 3 };
+    float uv[4][2];
+    for (int k = 0; k < 4; k++) {
+        uv[k][0] = (float)((uint32_t)l->uv[uvs[k]][0] & 0x3FFFu) * su;
+        uv[k][1] = (float)((uint32_t)l->uv[uvs[k]][1] & 0x3FFFu) * sv;
+    }
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < c->count && n < live; i++) {
+        float t = l->head[3] - ptl[i].birth, k = ptl[i].rate * t;
+        if (t < 0.0f || k > 62.9f) {
+            continue;
+        }
+        int e = (int)k & 63, next = SDL_min(e + 1, 63);
+        float f = k - (float)(int)k, a[8], b[8];
+        memcpy(a, l->tri[e], sizeof(a));
+        memcpy(b, l->tri[next], sizeof(b));
+        const uint8_t col[4] = { (uint8_t)l->tri[e][0], (uint8_t)l->tri[e][1], (uint8_t)l->tri[e][2], (uint8_t)l->tri[e][3] };
+        for (int j = 0; j < 6; j++) {
+            a[j] += (b[j] - a[j]) * f;
+        }
+        nv4 p = r0 * (ptl[i].pos[0] + ptl[i].mom[0] * t) +
+                r1 * (ptl[i].pos[1] + ptl[i].mom[1] * t + l->head[1] * t * t) +
+                r2 * (ptl[i].pos[2] + ptl[i].mom[2] * t) + r3;
+        const float off[4][2] = { { a[0], a[1] }, { a[4], a[5] }, { a[0] + a[2], a[1] + a[3] },
+                                  { a[4] + a[2], a[5] + a[3] } };
+        for (int j = 0; j < 4; j++) {
+            nv4 q = p + (nv4){ off[j][0] * sx, off[j][1] * sy, 0.0f, 0.0f };
+            NvVertex o = { .uv = { uv[j][0], uv[j][1] } };
+            memcpy(o.pos, &q, sizeof(q));
+            memcpy(o.col, col, 4);
+            v[n * 4 + (uint32_t)j] = o;
+        }
+        n++;
+    }
+    nv_draw(c, &m, v, n * 4, NV_QUADS, n * 6);
+}
+
+/* The game lays its fog over the finished frame, coloured by each pixel's Z through a palette. Every layer turns what is
+ * there into there x m + a with m and a the Z's alone, so all of them make one table that the draws themselves apply. */
+static uint32_t nv_zclut(const NwZClut *t, uint32_t z)
+{
+    uint32_t i = z < t->base ? t->far : z - t->base >= 256u << t->shift ? t->near : (z >> t->shift) & 0xFFu;
+    uint32_t c = i == NW_ZCLUT_ZERO ? 0 : t->clut[i == NW_ZCLUT_WRAP ? (z >> t->shift) & 0xFFu : i & 0xFFu];
+    uint32_t a = c >> 24;
+    if (t->spot) {
+        return a >= 128 && ((t->clear_z[0] && z <= t->clear_z[0]) || (t->clear_z[1] && z >= t->clear_z[1])) ? 0 : c;
+    }
+    if (t->clear) {
+        a = a < 128 && z <= t->clear_z[0] ? 128 : a;
+        a = a >= 128 && z >= t->clear_z[1] ? 0 : a;
+    }
+    return (c & 0xFFFFFFu) | a << 24;
+}
+
+static void nv_fog(const NwPacket *p)
+{
+    static float table[NV_FOG_SIZE][3], keep[NV_FOG_SIZE][3];
+    static uint8_t bytes[2][NV_FOG_SIZE][4];
+    bool back = true, coloured = false;
+    float zmax = 0.0f;
+    nv.fog_end = 0;
+    for (uint32_t i = 0; i < p->ncmds; i++) {
+        const NwCmd *c = &p->cmds[i];
+        back = c->op == NW_CMD_TARGET ? c->target.surf.addr == NW_SURF_BACK : back;
+        if (c->op == NW_CMD_VERTS && c->zclut && back && c->zclut <= p->nzcluts && c->count &&
+            c->first + c->count <= p->nverts) {
+            nv.fog_end = nv.fog_end ? nv.fog_end : i;
+            zmax = SDL_max(zmax, p->verts[c->first].pos[2]);
+        }
+    }
+    if (!nv.fog_end || zmax <= 0.0f) {
+        nv.fog_end = 0;
+        return;
+    }
+    float step = zmax / (float)(NV_FOG_SIZE - 2);
+    for (int i = 0; i < NV_FOG_SIZE; i++) {
+        for (int j = 0; j < 3; j++) {
+            table[i][j] = 0.0f;
+            keep[i][j] = 1.0f;
+        }
+    }
+    back = true;
+    for (uint32_t i = 0; i < p->ncmds; i++) {
+        const NwCmd *c = &p->cmds[i];
+        back = c->op == NW_CMD_TARGET ? c->target.surf.addr == NW_SURF_BACK : back;
+        if (c->op != NW_CMD_VERTS || !c->zclut || !back || c->zclut > p->nzcluts || !c->count ||
+            c->first + c->count > p->nverts || c->mtl == NW_MTL_NONE) {
+            continue;
+        }
+        const NwZClut *t = &p->zcluts[c->zclut - 1];
+        const NwVuSpriteVertex *v = &p->verts[c->first];
+        const unsigned mode = c->alpha ? c->alpha & 0xFFu : p->mtls[c->mtl].gs.alpha;
+        if (mode != 0x44) {
+            continue; /* 0x54: the soft focus, the frame over itself; 0x41: a lamp's beam, over a part of the screen */
+        }
+        for (int k = 0; k < NV_FOG_SIZE - 1; k++) {
+            float z = ((float)k + 0.5f) * step;
+            if (z > v->pos[2] + step) {
+                break;
+            }
+            uint32_t e = nv_zclut(t, (uint32_t)z);
+            float a = (float)(e >> 24) * (float)v->col[3] / (128.0f * 128.0f), *o = table[k], *m = keep[k];
+            a = SDL_min(a, 1.0f);
+            for (int j = 0; j < 3; j++) {
+                float col = (float)v->col[j] / 128.0f;
+                if (t->alpha) { /* the haze: the frame itself x the colour (and bent, which is left out) */
+                    float tint = 1.0f - a + a * col;
+                    o[j] *= tint;
+                    m[j] *= tint;
+                } else {
+                    float s = (float)(e >> (j * 8) & 0xFFu) / 255.0f * col * a;
+                    o[j] = o[j] * (1.0f - a) + s;
+                    m[j] *= 1.0f - a;
+                }
+            }
+        }
+    }
+    for (int i = 0; i < NV_FOG_SIZE; i++) {
+        for (int j = 0; j < 3; j++) {
+            bytes[0][i][j] = nv_byte(table[i][j] * 255.0f + 0.5f);
+            bytes[1][i][j] = nv_byte(keep[i][j] * 255.0f + 0.5f);
+        }
+        const uint8_t *m = bytes[1][i];
+        coloured |= SDL_abs(m[0] - m[1]) > 2 || SDL_abs(m[1] - m[2]) > 2;
+        bytes[0][i][3] = m[1];
+        bytes[1][i][3] = 255;
+    }
+    nv_gpu_fog(bytes, zmax * (float)NV_FOG_SIZE / (float)(NV_FOG_SIZE - 2), coloured);
+}
+
+static void nv_run(const NwPacket *p)
+{
+    nv_fog(p);
+    nv.back = true;
+    for (uint32_t i = 0; i < p->ncmds; i++) {
+        const NwCmd *c = &p->cmds[i];
+        nv.cmd = i;
+        if (c->op == NW_CMD_TARGET) {
+            nv.back = c->target.surf.addr == NW_SURF_BACK;
+            if (nv.back) {
+                nv.width = c->target.width;
+                nv.height = c->target.height;
+            }
+            continue;
+        }
+        if (c->op == NW_CMD_WAVES) {
+            nv.waves = c->first < p->nwaves ? &p->waves[c->first] : NULL;
+            continue;
+        }
+        if (!nv.back) {
+            nv.stats.dropped++;
+            continue;
+        }
+        switch (c->op) {
+        case NW_CMD_DRAW:
+        case NW_CMD_DRAW_OT:
+            nv_mesh(c);
+            break;
+        case NW_CMD_CLEAR:
+            nv_clear(c);
+            break;
+        case NW_CMD_RECT:
+            nv_rect(c);
+            break;
+        case NW_CMD_SPRITES:
+            nv_sprites(c);
+            break;
+        case NW_CMD_SKIN:
+            nv_skin(c);
+            break;
+        case NW_CMD_VERTS:
+            nv_verts(c);
+            break;
+        case NW_CMD_PARTICLES:
+            nv_particles(c);
+            break;
+        default:
+            break;
+        }
+    }
+    nv.waves = NULL;
+}
+
+bool nv_render_frame(void)
+{
+    const NwPacket *p = nw_packet_take();
+    uint32_t njobs = nw_gpu_take(p ? p->seq : 0, &nv.jobs, &nv.jobcap);
+    bool idle = false;
+    for (uint32_t i = 0; i < njobs; i++) {
+        if (nv.jobs[i].op >= NW_GPU_FREE_MESH && nv.jobs[i].op != NW_GPU_FREE_HOST && !idle) {
+            nv_gpu_idle();
+            idle = true;
+        }
+        nv_job(&nv.jobs[i]);
+    }
+    if (!p || p->seq == nv.seq) {
+        return false;
+    }
+    uint64_t start = SDL_GetTicksNS();
+    nv.p = p;
+    nv.seq = p->seq;
+    nv.stats = (NvStats){ 0 };
+    nv_gpu_begin();
+    nv_run(p);
+    nv_overlay_draw();
+    nv.stats.cpu_us = (uint32_t)((SDL_GetTicksNS() - start) / 1000);
+    nv_gpu_end();
+    return true;
+}

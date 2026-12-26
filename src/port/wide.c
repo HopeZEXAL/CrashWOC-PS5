@@ -13,6 +13,7 @@
 #include "gfx/rndr.h"
 #include "nu3d/nucamera.h"
 #include "nu3d/nugscn.h"
+#include "nu3d/nugobj.h"
 #include "nu3d/numtl.h"
 #include "nu3d/nuvport.h"
 #include "numath/numtx.h"
@@ -22,7 +23,7 @@ extern int PS2_VCNTR_X, PS2_REZ_W;
 extern TerrainSetType *CurTerr;
 extern struct nugscn_s *world_scene[32];
 extern s32 SWIDTH, MAXVPSIZEX, MAXVPSIZEY;
-extern struct nucamera_s *pNuCam;
+extern struct nucamera_s *pNuCam, global_camera;
 extern float PANEL3DMULX;
 extern volatile s32 bgload_complete;
 extern char vu_load_glass_mpg[], vu_load_water_mpg[], vu_load_wateruv_mpg[];
@@ -234,6 +235,39 @@ void nw_wide_hud(struct numtx_s *m)
         m->_10 += s * m->_12;
         m->_20 += s * m->_22;
     }
+}
+
+static bool nw_wide_hidden;
+
+void nw_wide_keep_hidden(bool on)
+{
+    nw_wide_hidden = on;
+}
+
+/* Whether a hidden instance is drawn: with nw_wide_keep_hidden, when its sphere crosses a side of retail's 4:3 view. */
+int nw_wide_pvs(const struct nugscn_s *scene, const struct nuinstance_s *inst)
+{
+    if (!nw_wide_hidden) {
+        return 1;
+    }
+    const struct numtx_s *m = inst->anim ? &inst->anim->mtx : &inst->mtx, *cam = &global_camera.mtx;
+    float edge = tanf(global_camera.fov * 0.5f) * NW_WIDE_MIN, len = sqrtf(1.0f + edge * edge);
+    float scale = sqrtf(SDL_max(SDL_max(m->_00 * m->_00 + m->_01 * m->_01 + m->_02 * m->_02,
+                                        m->_10 * m->_10 + m->_11 * m->_11 + m->_12 * m->_12),
+                                m->_20 * m->_20 + m->_21 * m->_21 + m->_22 * m->_22));
+    int left = 16;
+    for (const struct nugobj_s *g = scene->gobjs[inst->objid]; g && left--; g = g->next_gobj) {
+        const struct nuvec_s *c = &g->cntr;
+        float x = c->x * m->_00 + c->y * m->_10 + c->z * m->_20 + m->_30 - cam->_30;
+        float y = c->x * m->_01 + c->y * m->_11 + c->z * m->_21 + m->_31 - cam->_31;
+        float z = c->x * m->_02 + c->y * m->_12 + c->z * m->_22 + m->_32 - cam->_32;
+        float side = fabsf(x * cam->_00 + y * cam->_01 + z * cam->_02);
+        float depth = x * cam->_20 + y * cam->_21 + z * cam->_22;
+        if ((side - depth * edge) / len + g->cntr_r * scale > 0.0f) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static int nw_wide_special(const struct nuspecial_s *specials, int n, const struct nuinstance_s *inst)

@@ -28,6 +28,9 @@
 #include "shim/shim.h"
 #include "vfs/vfs.h"
 
+#include "gpu_gl.h"
+#include "render.h"
+
 int nw_game_main(int argc, char **argv);
 extern int LANGUAGEOPTION;
 void BGLoadLevel(void);
@@ -47,6 +50,52 @@ static void mix(const void *data, size_t n)
     }
 }
 
+/* BENCH_STATS: what the last frame asks of a renderer. */
+static void stats(const NwPacket *p)
+{
+    static const char *const ops[] = { "draw", "draw_ot", "clear", "rect", "sprites", "target", "skin", "verts",
+                                       "particles", "volumes", "waves" };
+    int32_t target = NW_SURF_BACK;
+    for (uint32_t i = 0; i < p->ncmds; i++) {
+        const NwCmd *c = &p->cmds[i];
+        if (c->op == NW_CMD_TARGET) {
+            target = c->target.surf.addr;
+            printf("S target %d %dx%d zback %d tcc %d\n", target, c->target.width, c->target.height, c->target.zback,
+                   c->target.surf.tcc);
+            continue;
+        }
+        const NwMtlSnap *m = c->mtl != NW_MTL_NONE && c->op != NW_CMD_CLEAR ? &p->mtls[c->mtl] : NULL;
+        const NwVuProg *mpg = c->mpg;
+        char mtl[160] = "no material";
+        if (m) {
+            snprintf(mtl, sizeof(mtl), "abe %d alpha %02x ztst %d zmsk %d ate %d atst %d aref %d afail %d surf %d%s", m->gs.abe,
+                     m->gs.alpha, m->gs.ztst, m->gs.zmsk, m->gs.ate, m->gs.atst, m->gs.aref, m->gs.afail, m->surf.addr,
+                     m->tex ? m->tex->tex.ncolours ? " clut" : " rgba" : " notex");
+        }
+        bool world = c->op != NW_CMD_CLEAR && c->op != NW_CMD_RECT && c->op != NW_CMD_WAVES && c->op != NW_CMD_VOLUMES;
+        printf("S t%d %s %s mode %d ex %d st %d zc %d sil %d nw %d | %s\n", target, ops[c->op],
+               world && mpg ? mpg->name : "-", world ? c->mode : 0, world && c->exact, world ? c->stencil : 0,
+               world && c->zclut != 0, world && c->silhouette && c->op == NW_CMD_VERTS, world ? (int)c->nweights : 0, mtl);
+    }
+    printf("S packet verts %u ptls %u lists %u idx %u joints %u mtls %u\n", p->nverts, p->nptls, p->nptllists, p->nidx,
+           p->njoints, p->nmtls);
+}
+
+/* BENCH_SHOT=<file prefix>: the main thread draws every frame with the Vita's renderer while the game waits, and saves
+ * the last. */
+static const char *shot;
+static SDL_Semaphore *drawn, *swapped;
+
+static void on_swap_draw(void)
+{
+    static int left;
+    if (nw_level_arrived() && ++left == warmup + frames) {
+        SDL_SetAtomicInt(&done, 1);
+    }
+    SDL_SignalSemaphore(swapped);
+    SDL_WaitSemaphore(drawn);
+}
+
 static void on_swap(void)
 {
     static NwGpuJob *jobs;
@@ -62,6 +111,9 @@ static void on_swap(void)
         if (n > 0 && n <= frames) {
             CALLGRIND_TOGGLE_COLLECT;
             worst = SDL_max(worst, now - last);
+            if (p && n == frames && getenv("BENCH_STATS")) {
+                stats(p);
+            }
             if (p) {
                 mix(p->joints, p->njoints * sizeof(*p->joints));
                 mix(&p->ncmds, sizeof(p->ncmds));
@@ -153,9 +205,34 @@ int main(int argc, char **argv)
         return fail("pad script");
     }
     nw_stub_set_continue(true);
-    nw_game_on_swap(on_swap);
+    shot = getenv("BENCH_SHOT");
+    if (shot) {
+        drawn = SDL_CreateSemaphore(0);
+        swapped = SDL_CreateSemaphore(0);
+        if (!SDL_InitSubSystem(SDL_INIT_VIDEO) || !gpu_gl_open() || !nv_render_init()) {
+            return fail("OpenGL");
+        }
+    }
+    nw_game_on_swap(shot ? on_swap_draw : on_swap);
     if (!nw_game_start(nw_game_main, 1, args)) {
         return fail("game");
+    }
+    while (shot && nw_game_state() == NW_GAME_RUNNING) {
+        if (!SDL_WaitSemaphoreTimeout(swapped, 100)) {
+            continue;
+        }
+        nv_render_frame();
+        if (SDL_GetAtomicInt(&done)) {
+            char file[512];
+            NvStats st = nv_render_stats();
+            snprintf(file, sizeof(file), "%s%s.png", shot, argv[2]);
+            printf("%s: vblank %d, %u draws, %u triangles, %u skin vertices, %u dropped, %u us: %s\n", argv[2],
+                   nv_render_packet() ? nv_render_packet()->vbcnt : -1, st.draws, st.tris, st.skin_verts, st.dropped,
+                   st.cpu_us, gpu_gl_save(file) ? file : SDL_GetError());
+            fflush(stdout);
+            _exit(0);
+        }
+        SDL_SignalSemaphore(drawn);
     }
     while (!SDL_GetAtomicInt(&done)) {
         if (nw_game_state() != NW_GAME_RUNNING) {

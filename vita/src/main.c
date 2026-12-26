@@ -1,0 +1,406 @@
+/* CrashWOC-Vita: the console's src/main.c. The game's thread has a core, the renderer (this thread) another, and the
+ * sound the third. */
+#include <malloc.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+#include <psp2/ctrl.h>
+#include <psp2/io/stat.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/power.h>
+#include <psp2/touch.h>
+
+#include "audio/nusound.h"
+#include "data/image.h"
+#include "frontend/settings.h"
+#include "gpu.h"
+#include "gpu_gxm.h"
+#include "overlay.h"
+#include "platform/audio.h"
+#include "platform/buildid.h"
+#include "platform/crash.h"
+#include "platform/log.h"
+#include "platform/paths.h"
+#include "port/game.h"
+#include "port/hz.h"
+#include "port/level.h"
+#include "port/rev.h"
+#include "port/saves.h"
+#include "port/stub.h"
+#include "port/wide.h"
+#include "render.h"
+#include "screen.h"
+#include "shim/shim.h"
+#include "vfs/extract.h"
+#include "vfs/vfs.h"
+
+/* For newlib and the main thread. */
+int _newlib_heap_size_user = 192 * 1024 * 1024;
+unsigned int sceUserMainThreadStackSize = 1024 * 1024;
+
+#define NW_VT_ROOT "ux0:data/" NW_PATHS_APP "/"
+
+int nw_game_main(int argc, char **argv);
+extern int LANGUAGEOPTION;
+void BGLoadLevel(void);
+
+static char nw_vt_arg0[] = "cdrom0:\\SLES_503.86;1";
+static char *nw_vt_argv[] = { nw_vt_arg0, NULL };
+
+static void nw_vt_title(void)
+{
+    nw_screen_clear();
+    nw_screen_print(0, NW_SCREEN_ORANGE, "CrashWOC-Vita");
+}
+
+static _Noreturn void nw_vt_exit(int code)
+{
+    nw_log_close(code);
+    sceKernelExitProcess(code);
+    for (;;) {
+    }
+}
+
+static _Noreturn void nw_vt_fail(const char *what, const char *why)
+{
+    nw_log_error(NW_LOG_APP, "%s: %s", what, why);
+    nw_vt_title();
+    nw_screen_print(3, NW_SCREEN_RED, "%s", what);
+    for (int i = 0; i < 8 && *why; i++) {
+        nw_screen_print(5 + i, NW_SCREEN_WHITE, "%s", why);
+        why += SDL_min(SDL_strlen(why), NW_SCREEN_COLS);
+    }
+    nw_screen_print(15, NW_SCREEN_GREY, "The log is " NW_VT_ROOT NW_PATHS_LOG);
+    nw_screen_print(17, NW_SCREEN_WHITE, "X: exit");
+    nw_screen_show();
+    SceCtrlData pad = { .buttons = SCE_CTRL_CROSS };
+    for (bool up = false; !up || !(pad.buttons & SCE_CTRL_CROSS); up |= !(pad.buttons & SCE_CTRL_CROSS)) {
+        SDL_Delay(16);
+        sceCtrlPeekBufferPositive(0, &pad, 1);
+    }
+    nw_vt_exit(1);
+}
+
+static bool nw_vt_progress(void *user, uint64_t done, uint64_t total)
+{
+    int *percent = user, now = total ? (int)(done * 100 / total) : 100;
+    if (now != *percent) {
+        *percent = now;
+        sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+        nw_vt_title();
+        nw_screen_print(3, NW_SCREEN_WHITE, "Importing the disc: %d%%", now);
+        nw_screen_print(5, NW_SCREEN_GREY, "%d of %d MB", (int)(done >> 20), (int)(total >> 20));
+        nw_screen_show();
+    }
+    return true;
+}
+
+static SDL_EnumerationResult SDLCALL nw_vt_image(void *user, const char *dir, const char *name)
+{
+    const char *dot = SDL_strrchr(name, '.');
+    if (dot && (SDL_strcasecmp(dot, ".iso") == 0 || SDL_strcasecmp(dot, ".cue") == 0)) {
+        SDL_asprintf((char **)user, "%s%s", dir, name);
+        return SDL_ENUM_SUCCESS;
+    }
+    return SDL_ENUM_CONTINUE;
+}
+
+static void nw_vt_import(void)
+{
+    char *image = NULL;
+    SDL_EnumerateDirectory(NW_VT_ROOT NW_PATHS_IMPORT "/", nw_vt_image, &image);
+    if (!image) {
+        nw_vt_fail("No game disc.", "Copy a disc image (.iso) of your own copy to " NW_VT_ROOT NW_PATHS_IMPORT
+                                    "/ and start this again.");
+    }
+    NwDisc disc;
+    NwIso iso;
+    int percent = -1;
+    const NwManifest *m = NULL;
+    if (nw_disc_open(&disc, image)) {
+        if (nw_iso_index(&iso, &disc)) {
+            m = nw_extract_disc(&disc, &iso, nw_disc_manifests, NW_VT_ROOT, nw_vt_progress, &percent);
+            nw_iso_free(&iso);
+        }
+        nw_disc_close(&disc);
+    }
+    if (!m) {
+        nw_vt_fail("The disc could not be imported.", SDL_GetError());
+    }
+    SDL_free(image);
+}
+
+static void *nw_vt_elf(const NwVfs *vfs, size_t *size)
+{
+    char path[NW_VFS_PATH_MAX];
+    SDL_snprintf(path, sizeof(path), "cdrom0:\\%s;1", vfs->manifest->boot);
+    NwVfsFile *f = nw_vfs_open(vfs, path, NW_VFS_READ);
+    if (!f) {
+        return NULL;
+    }
+    int64_t n = nw_vfs_size(f);
+    void *data = n > 0 ? SDL_malloc((size_t)n) : NULL;
+    bool ok = data && nw_vfs_read(f, data, (size_t)n) == n;
+    nw_vfs_close(f);
+    if (!ok) {
+        SDL_free(data);
+        return NULL;
+    }
+    *size = (size_t)n;
+    return data;
+}
+
+/* src/main.c's nw_boot_prepare. */
+static void nw_vt_prepare(const NwSettings *settings)
+{
+    static NwVfs vfs;
+    static char err[512];
+    size_t size = 0;
+    if (!nw_vfs_init(&vfs, NW_VT_ROOT)) {
+        nw_vt_fail("The imported disc could not be read.", SDL_GetError());
+    }
+    void *elf = nw_vt_elf(&vfs, &size);
+    if (!elf) {
+        nw_vt_fail("The game's program could not be read.", SDL_GetError());
+    }
+    nw_saves_init(NW_VT_ROOT NW_PATHS_SAVES "/");
+    nw_shim_file_init(&vfs);
+    nw_newlib_init();
+    NwImageStats stats;
+    bool ok = vfs.manifest->flags & NW_DISC_DATA_ELF
+                  ? nw_image_load(&nw_image_tables, elf, size, &stats, err, sizeof(err))
+                  : nw_image_load_disc(&nw_image_tables, vfs.manifest->name, elf, size, &stats, err, sizeof(err));
+    SDL_free(elf);
+    if (!ok) {
+        nw_vt_fail("The game's data could not be loaded.", err);
+    }
+    if (vfs.manifest->flags & NW_DISC_ENGLISH) {
+        LANGUAGEOPTION = 0;
+    }
+    vfs.canon = &nw_canon_table;
+    int hz = nw_hz_set(60);
+    nw_log_info(NW_LOG_LOAD, "disc: %s at %d Hz, revision %s", vfs.manifest->name, hz, nw_rev_name());
+    nw_hz_patch();
+    nw_rev_patch(hz);
+    if (!nw_game_init(NW_CLOCK_REALTIME, (unsigned)hz)) {
+        nw_vt_fail("No clock.", SDL_GetError());
+    }
+    nw_nusound_init(&vfs, nw_game_us);
+    nw_nusound_set_hardware_speed(settings->hardware_speed);
+    nw_ee_set_disc_loader(BGLoadLevel);
+#ifdef NV_EMULATOR_SHADERS
+    char *level = SDL_LoadFile(NW_VT_ROOT "level.txt", NULL);
+    if (level && !nw_level_start(level)) {
+        nw_vt_fail("The disc has no such level.", level);
+    }
+#endif
+}
+
+/* On the game's thread, at the end of its frames: its core. */
+static void nw_vt_swap(void)
+{
+    static bool placed;
+    if (!placed) {
+        placed = true;
+        sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_0);
+    }
+}
+
+/* The front touch screen's halves are L2 and R2, its lower corners L3 and R3. SELECT + left on the D-pad: the frame rate. */
+static void nw_vt_pad(void)
+{
+    static const struct {
+        uint32_t vita;
+        uint16_t ps2;
+    } map[] = {
+        { SCE_CTRL_CROSS, NW_PAD_CROSS },     { SCE_CTRL_CIRCLE, NW_PAD_CIRCLE },     { SCE_CTRL_SQUARE, NW_PAD_SQUARE },
+        { SCE_CTRL_TRIANGLE, NW_PAD_TRIANGLE }, { SCE_CTRL_UP, NW_PAD_UP },           { SCE_CTRL_DOWN, NW_PAD_DOWN },
+        { SCE_CTRL_LEFT, NW_PAD_LEFT },       { SCE_CTRL_RIGHT, NW_PAD_RIGHT },       { SCE_CTRL_LTRIGGER, NW_PAD_L1 },
+        { SCE_CTRL_RTRIGGER, NW_PAD_R1 },     { SCE_CTRL_START, NW_PAD_START },       { SCE_CTRL_SELECT, NW_PAD_SELECT },
+    };
+    static bool held;
+    SceCtrlData pad = { 0 };
+    SceTouchData touch = { 0 };
+    if (sceCtrlPeekBufferPositive(0, &pad, 1) < 0) {
+        return;
+    }
+    bool combo = pad.buttons & SCE_CTRL_SELECT && pad.buttons & SCE_CTRL_LEFT;
+    if (combo && !held) {
+        nv_overlay_toggle();
+    }
+    held = combo;
+    NwPadInput in = { .lx = pad.lx, .ly = pad.ly, .rx = pad.rx, .ry = pad.ry };
+    for (size_t i = 0; i < SDL_arraysize(map); i++) {
+        in.buttons |= pad.buttons & map[i].vita ? map[i].ps2 : 0;
+    }
+    if (combo) {
+        in.buttons &= (uint16_t)~(NW_PAD_SELECT | NW_PAD_LEFT);
+    }
+    if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1) >= 0) {
+        for (SceUInt32 i = 0; i < touch.reportNum && i < SCE_TOUCH_MAX_REPORT; i++) {
+            int x = touch.report[i].x, y = touch.report[i].y; /* 1920 x 1088 */
+            bool corner = y > 800 && (x < 400 || x >= 1520);
+            in.buttons |= x < 960 ? corner ? NW_PAD_L3 : NW_PAD_L2 : corner ? NW_PAD_R3 : NW_PAD_R2;
+        }
+    }
+    in.l2 = in.buttons & NW_PAD_L2 ? 255 : 0;
+    in.r2 = in.buttons & NW_PAD_R2 ? 255 : 0;
+    nw_pad_set(&in);
+}
+
+static void nw_vt_shader(int done, int total)
+{
+    sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+    nw_vt_title();
+    nw_screen_print(3, NW_SCREEN_WHITE, "Preparing the graphics: %d of %d", done, total);
+    nw_screen_print(5, NW_SCREEN_GREY, "Only on the first start.");
+    nw_screen_show();
+}
+
+static NvShaders nw_vt_shaders;
+static char nw_vt_error[512];
+
+static int SDLCALL nw_vt_shader_thread(void *user)
+{
+    (void)user;
+    return nv_shaders_load(&nw_vt_shaders, NW_VT_ROOT "shaders/", nw_vt_shader, nw_vt_error, sizeof(nw_vt_error));
+}
+
+static void nw_vt_graphics(void)
+{
+    /* The compiler wants more stack than this thread has. */
+    int ok = 0;
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, (void *)nw_vt_shader_thread);
+    SDL_SetStringProperty(props, SDL_PROP_THREAD_CREATE_NAME_STRING, "shaders");
+    SDL_SetNumberProperty(props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, 4 * 1024 * 1024);
+    SDL_Thread *thread = SDL_CreateThreadWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (!thread) {
+        nw_vt_fail("The graphics could not be prepared.", SDL_GetError());
+    }
+    SDL_WaitThread(thread, &ok);
+    if (!ok) {
+        nw_vt_fail("The graphics could not be prepared.", nw_vt_error);
+    }
+    if (!nv_gxm_init(&nw_vt_shaders) || !nv_render_init()) {
+        nw_vt_fail("The graphics did not start.", "See the log.");
+    }
+}
+
+/* Once a second for the screen, every ten for the log. */
+static void nw_vt_measure(bool drawn)
+{
+    static uint64_t since, edges;
+    static unsigned frames, seconds;
+    static uint32_t cpu, slowest;
+    static uint32_t draws, tris;
+    uint64_t now = SDL_GetTicksNS();
+    if (drawn) {
+        NvStats s = nv_render_stats();
+        frames++;
+        cpu += s.cpu_us;
+        slowest = SDL_max(slowest, s.cpu_us);
+        draws = s.draws;
+        tris = s.tris;
+    }
+    if (now - since < SDL_NS_PER_SECOND) {
+        return;
+    }
+    double secs = (double)(now - since) / 1e9;
+    uint64_t e = nw_game_edges();
+    char text[128];
+    SDL_snprintf(text, sizeof(text), "%.0f FPS  draw %.1f ms  %u draws %uk tris", frames / secs,
+                 frames ? cpu / 1000.0 / frames : 0.0, (unsigned)draws, (unsigned)(tris / 1000));
+    nv_overlay_text(text);
+    if (since && ++seconds % 10 == 0) {
+        struct mallinfo mem = mallinfo();
+        nw_log_info(NW_LOG_GFX, "%s, slowest %.1f ms, game at %.1f Hz, heap %d MB, sound %d ms", text, slowest / 1000.0,
+                    (double)(e - edges) / secs, (int)(mem.uordblks >> 20), nw_nusound_thread_us(NULL) / 1000);
+        slowest = 0;
+    }
+    since = now;
+    edges = e;
+    frames = 0;
+    cpu = 0;
+}
+
+int main(void)
+{
+    scePowerSetArmClockFrequency(444);
+    scePowerSetBusClockFrequency(222);
+    scePowerSetGpuClockFrequency(222);
+    scePowerSetGpuXbarClockFrequency(166);
+    sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_1);
+    sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+    nw_screen_init();
+    sceIoMkdir("ux0:data", 0777);
+    sceIoMkdir("ux0:data/" NW_PATHS_APP, 0777);
+    sceIoMkdir(NW_VT_ROOT NW_PATHS_IMPORT, 0777);
+    sceIoMkdir(NW_VT_ROOT NW_PATHS_SAVES, 0777);
+    SDL_SetMainReady();
+    if (!SDL_Init(SDL_INIT_AUDIO)) {
+        nw_vt_fail("SDL did not start.", SDL_GetError());
+    }
+    nw_log_init(0, NULL);
+    nw_log_open(NW_VT_ROOT);
+    nw_log_info(NW_LOG_APP, "CrashWOC-Vita, %s, CPU %d MHz, GPU %d MHz", nw_build_name, scePowerGetArmClockFrequency(),
+                scePowerGetGpuClockFrequency());
+    nw_game_on_fatal(nw_crash_fatal);
+    if (!nw_extract_has_disc(NW_VT_ROOT)) {
+        nw_vt_import();
+    }
+    nw_vt_graphics();
+    nw_vt_title();
+    nw_screen_print(3, NW_SCREEN_WHITE, "Loading...");
+    nw_screen_show();
+
+    NwSettings settings;
+    nw_settings_defaults(&settings);
+    if (!nw_settings_load(&settings, NW_VT_ROOT)) {
+        nw_log_info(NW_LOG_APP, "settings: the defaults (%s)", SDL_GetError());
+    }
+    nw_vt_prepare(&settings);
+    NwProfile profile = nw_settings_profile(&settings);
+    nw_profile_apply(&profile);
+    nw_wide_keep_hidden(true);
+    nw_wide_set(settings.aspect > 0.0f ? settings.aspect : (float)NV_WIDTH / NV_HEIGHT, settings.hud);
+    nw_audio_set_buses(settings.master_volume, settings.voice_volume);
+    if (!nw_audio_open()) {
+        nw_log_warn(NW_LOG_AUDIO, "no sound: %s", SDL_GetError());
+    }
+    if (!nw_nusound_start_thread()) {
+        nw_vt_fail("No sound thread.", SDL_GetError());
+    }
+    nw_stub_set_continue(true);
+    nw_game_on_swap(nw_vt_swap);
+    if (!nw_game_start(nw_game_main, 1, nw_vt_argv)) {
+        nw_vt_fail("No game thread.", SDL_GetError());
+    }
+    NwGameState state;
+    bool first = true;
+    while ((state = nw_game_state()) == NW_GAME_RUNNING) {
+        nw_vt_pad();
+        bool drawn = nv_render_frame();
+        if (drawn && first) {
+            first = false;
+            nw_log_info(NW_LOG_GFX, "first frame drawn");
+        }
+        nw_vt_measure(drawn);
+        if (!drawn) {
+            SDL_Delay(1);
+        } else {
+            sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+        }
+    }
+    if (state == NW_GAME_FATAL) {
+        nv_gxm_stop();
+        nw_vt_fail("The game stopped.", nw_game_error());
+    }
+    nw_vt_exit(0);
+}

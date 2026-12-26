@@ -14,6 +14,8 @@
 
 ---
 
+> This is the `vita` branch: the PS Vita version is [CrashWOC-Vita](vita/README.md).
+
 > **Made with AI.** This port was "vibe-coded": nearly all of its PS5 code was written by Claude (Anthropic's AI
 > model). [HopeZEXAL](https://github.com/HopeZEXAL) directed it and tested it on a real PS5.
 
