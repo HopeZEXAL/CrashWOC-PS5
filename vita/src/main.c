@@ -67,6 +67,17 @@ static _Noreturn void nw_vt_exit(int code)
     }
 }
 
+/* Waits for one of the buttons, pressed anew. */
+static uint32_t nw_vt_ask(uint32_t buttons)
+{
+    SceCtrlData pad = { .buttons = buttons };
+    for (bool up = false; !up || !(pad.buttons & buttons); up |= !(pad.buttons & buttons)) {
+        SDL_Delay(16);
+        sceCtrlPeekBufferPositive(0, &pad, 1);
+    }
+    return pad.buttons & buttons;
+}
+
 static _Noreturn void nw_vt_fail(const char *what, const char *why)
 {
     nw_log_error(NW_LOG_APP, "%s: %s", what, why);
@@ -79,13 +90,11 @@ static _Noreturn void nw_vt_fail(const char *what, const char *why)
     nw_screen_print(15, NW_SCREEN_GREY, "The log is " NW_VT_ROOT NW_PATHS_LOG);
     nw_screen_print(17, NW_SCREEN_WHITE, "X: exit");
     nw_screen_show();
-    SceCtrlData pad = { .buttons = SCE_CTRL_CROSS };
-    for (bool up = false; !up || !(pad.buttons & SCE_CTRL_CROSS); up |= !(pad.buttons & SCE_CTRL_CROSS)) {
-        SDL_Delay(16);
-        sceCtrlPeekBufferPositive(0, &pad, 1);
-    }
+    nw_vt_ask(SCE_CTRL_CROSS);
     nw_vt_exit(1);
 }
+
+static const char *nw_vt_doing = "Importing the disc";
 
 static bool nw_vt_progress(void *user, uint64_t done, uint64_t total)
 {
@@ -94,7 +103,7 @@ static bool nw_vt_progress(void *user, uint64_t done, uint64_t total)
         *percent = now;
         sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
         nw_vt_title();
-        nw_screen_print(3, NW_SCREEN_WHITE, "Importing the disc: %d%%", now);
+        nw_screen_print(3, NW_SCREEN_WHITE, "%s: %d%%", nw_vt_doing, now);
         nw_screen_print(5, NW_SCREEN_GREY, "%d of %d MB", (int)(done >> 20), (int)(total >> 20));
         nw_screen_show();
     }
@@ -109,6 +118,68 @@ static SDL_EnumerationResult SDLCALL nw_vt_image(void *user, const char *dir, co
         return SDL_ENUM_SUCCESS;
     }
     return SDL_ENUM_CONTINUE;
+}
+
+#define NW_VT_KEEP NW_VT_ROOT "keep-image.txt" /* the player keeps the disc image: not asked again */
+
+/* Asks once whether to delete the disc image, as the game runs from its imported copy, which is read back and checked
+ * before anything goes. A cue sheet goes with the .bin of its name. */
+static void nw_vt_offer_delete(const char *image)
+{
+    const char *name = SDL_strrchr(image, '/');
+    const size_t stem = SDL_strlen(image) - 4;
+    char *bin = NULL;
+    SDL_PathInfo info, sheet;
+    name = name ? name + 1 : image;
+    if (SDL_GetPathInfo(NW_VT_KEEP, NULL) || !SDL_GetPathInfo(image, &info) || info.type != SDL_PATHTYPE_FILE) {
+        return;
+    }
+    if (SDL_strcasecmp(image + stem, ".cue") == 0) {
+        sheet = info;
+        if (SDL_asprintf(&bin, "%.*s.bin", (int)stem, image) < 0 || !SDL_GetPathInfo(bin, &info)) {
+            SDL_free(bin);
+            return;
+        }
+        info.size += sheet.size;
+    }
+    nw_vt_title();
+    nw_screen_print(3, NW_SCREEN_GREEN, "The disc is imported.");
+    nw_screen_print(5, NW_SCREEN_WHITE, "The game no longer needs the disc image:");
+    nw_screen_print(6, NW_SCREEN_GREY, "%.57s", name);
+    nw_screen_print(8, NW_SCREEN_WHITE, "Delete it to free %d MB? This cannot be undone.", (int)(info.size >> 20));
+    nw_screen_print(11, NW_SCREEN_WHITE, "X:        keep it");
+    nw_screen_print(13, NW_SCREEN_ORANGE, "TRIANGLE: delete it");
+    nw_screen_show();
+    if (nw_vt_ask(SCE_CTRL_CROSS | SCE_CTRL_TRIANGLE) != SCE_CTRL_TRIANGLE) {
+        const char *text = "The disc image in import/ is kept. Delete this file to be asked again.\n";
+        SDL_SaveFile(NW_VT_KEEP, text, SDL_strlen(text));
+        nw_log_info(NW_LOG_APP, "disc image: kept");
+        SDL_free(bin);
+        return;
+    }
+    int percent = -1;
+    nw_vt_doing = "Checking the imported copy first";
+    const NwManifest *m = nw_extract_manifest(NW_VT_ROOT, nw_disc_manifests);
+    const char *failed = "The imported copy has a fault, so the image was kept.";
+    if (m && nw_extract_verify(NW_VT_ROOT, m, nw_vt_progress, &percent)) {
+        failed = "The disc image could not be deleted.";
+        if ((!bin || SDL_RemovePath(bin)) && SDL_RemovePath(image)) {
+            nw_log_info(NW_LOG_APP, "disc image: deleted %s, %d MB", name, (int)(info.size >> 20));
+            failed = NULL;
+        }
+    }
+    if (failed) {
+        char why[256];
+        SDL_strlcpy(why, SDL_GetError(), sizeof(why));
+        nw_log_warn(NW_LOG_APP, "disc image: %s %s", failed, why);
+        nw_vt_title();
+        nw_screen_print(3, NW_SCREEN_RED, "%s", failed);
+        nw_screen_print(5, NW_SCREEN_GREY, "%.57s", why);
+        nw_screen_print(8, NW_SCREEN_WHITE, "X: go on");
+        nw_screen_show();
+        nw_vt_ask(SCE_CTRL_CROSS);
+    }
+    SDL_free(bin);
 }
 
 static void nw_vt_import(void)
@@ -133,6 +204,8 @@ static void nw_vt_import(void)
     if (!m) {
         nw_vt_fail("The disc could not be imported.", SDL_GetError());
     }
+    SDL_RemovePath(NW_VT_KEEP);
+    nw_vt_offer_delete(image);
     SDL_free(image);
 }
 
@@ -407,6 +480,13 @@ int main(void)
     nw_game_on_fatal(nw_crash_fatal);
     if (!nw_extract_has_disc(NW_VT_ROOT)) {
         nw_vt_import();
+    } else { /* imported by a version that did not ask */
+        char *image = NULL;
+        SDL_EnumerateDirectory(NW_VT_ROOT NW_PATHS_IMPORT "/", nw_vt_image, &image);
+        if (image) {
+            nw_vt_offer_delete(image);
+        }
+        SDL_free(image);
     }
     nw_vt_graphics();
     nw_vt_title();

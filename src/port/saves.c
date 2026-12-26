@@ -189,7 +189,7 @@ static void nw_saves_scan(void)
     nw_saves.last = -1;
     nw_saves.latest = nw_saves.dir ? (nw_saves.automatic ? nw_save_scan_auto(nw_saves.dir, &nw_saves.last)
                                                        : nw_save_scan(nw_saves.dir, &nw_saves.last)) : -1;
-    nw_saves.has_autos = nw_saves.dir && nw_save_scan_auto(nw_saves.dir, NULL) >= 0;
+    nw_saves.has_autos = nw_saves.dir && (nw_saves.automatic ? nw_saves.latest >= 0 : nw_save_has_autos(nw_saves.dir));
     if (nw_saves.automatic) {
         if (nw_saves.latest >= 0) nw_saves.latest -= NW_SAVE_GAMES;
         if (nw_saves.last >= 0) nw_saves.last -= NW_SAVE_GAMES;
@@ -238,18 +238,23 @@ const NwSaveTime *nw_saves_time(int i)
 }
 
 /* A save that does not load shows as an empty slot. */
-void nw_saves_show(int page)
+void nw_saves_turn(int page)
 {
+    const uint64_t start = SDL_GetTicksNS();
+    uint8_t present[NW_SAVE_TOTAL] = { 0 };
     const NwSaveRegistry *reg = nw_saves_ready(nw_saves.dir);
     nw_saves.page = SDL_clamp(page, 0, NW_SAVES_PAGES - 1);
+    if (reg) {
+        nw_save_present(nw_saves.dir, present);
+    }
     for (int i = 0; i < NW_SAVES_PAGE; i++) {
         struct game_s *slot = nw_saves_slot(i);
         int n = nw_saves_number(i);
-        NwSaveResult r = reg ? nw_save_load_meta(nw_saves.dir, n, 0, reg, (uint8_t *)slot, nw_names_slot(i),
+        NwSaveResult r = present[n] ? nw_save_load_meta(nw_saves.dir, n, 0, reg, (uint8_t *)slot, nw_names_slot(i),
                                                 &nw_saves.saved[i], &nw_saves.meta[i])
                              : NW_SAVE_NONE;
         nw_saves.recovered[i] = r == NW_SAVE_BACKUP;
-        nw_saves.free[i] = r == NW_SAVE_NONE && reg && !nw_save_exists(nw_saves.dir, n);
+        nw_saves.free[i] = r == NW_SAVE_NONE && reg && !(present[n] && nw_save_exists(nw_saves.dir, n));
         if (r == NW_SAVE_BACKUP) {
             nw_log_warn(NW_LOG_SAVE, "saves: save %d: loaded the backup: %s", n + 1, SDL_GetError());
         } else if (r == NW_SAVE_FAILED) {
@@ -262,6 +267,16 @@ void nw_saves_show(int page)
             SDL_zero(nw_saves.meta[i]);
         }
     }
+#ifdef __vita__
+    nw_log_info(NW_LOG_SAVE, "saves: page %d read in %d ms", nw_saves.page + 1, (int)((SDL_GetTicksNS() - start) / 1000000));
+#else
+    (void)start;
+#endif
+}
+
+void nw_saves_show(int page)
+{
+    nw_saves_turn(page);
     nw_saves_scan();
 }
 
@@ -299,7 +314,7 @@ static void nw_saves_worker(void *unused)
     nw_saves.job.latest = nw_saves.job.automatic ? nw_save_scan_auto(nw_saves.job.dir, &nw_saves.job.last)
                                                : nw_save_scan(nw_saves.job.dir, &nw_saves.job.last);
     if (!nw_saves.job.deleting && nw_saves.job.ok) nw_saves.job.latest = nw_saves.job.number;
-    nw_saves.job.has_autos = nw_save_scan_auto(nw_saves.job.dir, NULL) >= 0;
+    nw_saves.job.has_autos = nw_save_has_autos(nw_saves.job.dir);
 }
 
 static void nw_saves_poll(void)

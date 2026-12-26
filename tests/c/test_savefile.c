@@ -577,6 +577,12 @@ static void test_saves(const uint8_t *games, const uint8_t *other)
     CHECK(t.year >= 2024 && t.month >= 1);
     int last = 0;
     CHECK(nw_save_scan(dir, &last) >= 0 && last == NW_SAVE_GAMES - 1);
+    uint8_t present[NW_SAVE_TOTAL];
+    nw_save_present(dir, present);
+    for (int n = 0; n < NW_SAVE_TOTAL; n++) {
+        CHECK(present[n] || !nw_save_exists(dir, n));
+    }
+    CHECK(present[NW_SAVE_GAMES - 1] && !nw_save_has_autos(dir) == (nw_save_scan_auto(dir, NULL) < 0));
     CHECK(!nw_save_store(dir, NW_SAVE_GAMES, &reg, g, NULL, NULL) && !nw_save_store(dir, -1, &reg, g, NULL, NULL));
     CHECK(nw_save_load(dir, NW_SAVE_GAMES, &reg, back, NULL, NULL) == NW_SAVE_FAILED);
     CHECK(!nw_save_store(dir, 1, &reg, e, NULL, NULL) && !there("save002.toml"));

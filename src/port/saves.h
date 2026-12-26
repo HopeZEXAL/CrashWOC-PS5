@@ -45,6 +45,7 @@ void nw_saves_import_poll(void);
 
 int nw_saves_page(void);
 void nw_saves_show(int page);
+void nw_saves_turn(int page); /* the same without looking for new saves */
 /* The pages the menus go through: up to the last save's page, and one more (at most NW_SAVES_PAGES). */
 int nw_saves_pages(void);
 /* Manual writes always refuse the automatic bank. */
