@@ -436,14 +436,58 @@ bool nw_save_started(const char *dir)
     return started;
 }
 
+static SDL_EnumerationResult SDLCALL nw_save_present_file(void *user, const char *dir, const char *name)
+{
+    uint8_t *present = user;
+    int first = 0;
+    (void)dir;
+    if (SDL_strncasecmp(name, "auto", 4) == 0) {
+        name += 4;
+        first = NW_SAVE_GAMES;
+    }
+    if (SDL_strncasecmp(name, "save", 4) == 0) {
+        int n = SDL_atoi(name + 4);
+        if (n >= 1 && first + n <= NW_SAVE_TOTAL) {
+            present[first + n - 1] = 1;
+        }
+    }
+    return SDL_ENUM_CONTINUE;
+}
+
+/* One listing for all the slots: a look at each file by its name is slow on a memory card. */
+void nw_save_present(const char *dir, uint8_t *present)
+{
+    memset(present, 0, NW_SAVE_TOTAL);
+    if (!SDL_EnumerateDirectory(dir, nw_save_present_file, present)) {
+        memset(present, 1, NW_SAVE_TOTAL);
+    }
+}
+
+bool nw_save_has_autos(const char *dir)
+{
+    uint8_t present[NW_SAVE_TOTAL];
+    nw_save_present(dir, present);
+    for (int n = NW_SAVE_GAMES; n < NW_SAVE_TOTAL; n++) {
+        if (present[n] && nw_save_exists(dir, n)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int nw_save_scan_range(const char *dir, int *last, int first, int end)
 {
     int latest = -1;
     SDL_Time best = 0;
+    uint8_t present[NW_SAVE_TOTAL];
     if (last) {
         *last = -1;
     }
+    nw_save_present(dir, present);
     for (int n = first; n < end; n++) {
+        if (!present[n]) {
+            continue;
+        }
         NwSaveFiles f;
         SDL_PathInfo info;
         if (nw_save_files(&f, dir, n) && !SDL_GetPathInfo(f.deleted, NULL) &&

@@ -8,6 +8,11 @@
 #define NW_AUDIO_FRAME (2 * sizeof(float))
 #define NW_AUDIO_TARGET_MS 60
 #define NW_AUDIO_MAX_MS 250   /* past this the queue is dropped */
+#ifdef __vita__
+#define NW_AUDIO_LATE_MS 120  /* past this, sound is left out until the target: a late memory card's would stay late */
+#else
+#define NW_AUDIO_LATE_MS NW_AUDIO_MAX_MS
+#endif
 #define NW_AUDIO_TRIM 0.005f  /* the most the playback rate is nudged to hold the target */
 #define NW_AUDIO_CHUNK 256
 #define NW_AUDIO_VOICE 4 /* the channel GameSfx plays voices on (gamesfx_channel) */
@@ -18,6 +23,7 @@ static struct {
     SDL_AudioStream *stream; /* under lock */
     float master;            /* under lock once there is one */
     float dc_in[2], dc_out[2];
+    bool late;
 } nw_audio = { .master = 1.0f };
 
 static unsigned nw_audio_queued_ms(void)
@@ -55,7 +61,11 @@ static void nw_audio_out(void *user, const int16_t *frames, unsigned count)
                 *last = in;
                 buf[i] = *out;
             }
-            SDL_PutAudioStreamData(nw_audio.stream, buf, (int)(n * NW_AUDIO_FRAME));
+            unsigned queued = nw_audio_queued_ms();
+            nw_audio.late = queued > (nw_audio.late ? NW_AUDIO_TARGET_MS : NW_AUDIO_LATE_MS) && NW_AUDIO_LATE_MS < NW_AUDIO_MAX_MS;
+            if (!nw_audio.late) {
+                SDL_PutAudioStreamData(nw_audio.stream, buf, (int)(n * NW_AUDIO_FRAME));
+            }
             frames += n * 2;
             count -= n;
         }
