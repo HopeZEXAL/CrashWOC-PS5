@@ -16,6 +16,9 @@ You need a Vita that runs homebrew (HENkaku or Ensō, with unsafe homebrew enabl
 3. Start it. The first start imports the disc (about 450 MB) and prepares the graphics; both happen once. It then
    asks whether to delete the disc image, which the game no longer needs.
 
+If the page behind the bubble shows the Vita's own picture instead of this port's, an early test version was installed first:
+delete the bubble and install again. Saves and the imported game are kept, as they are not in the bubble's folder.
+
 Saves, settings and the log (`nuworld.log`) are in `ux0:data/crashwoc-nuworld/`.
 
 ## Controls
