@@ -9,13 +9,20 @@
 
 static struct {
     bool on;
-    char text[128];
+    char text[128], said[64];
+    Uint64 until;
     unsigned font;
 } nv_overlay;
 
 void nv_overlay_toggle(void)
 {
     nv_overlay.on = !nv_overlay.on;
+}
+
+void nv_overlay_say(const char *text)
+{
+    SDL_strlcpy(nv_overlay.said, text, sizeof(nv_overlay.said));
+    nv_overlay.until = SDL_GetTicks() + 2000;
 }
 
 void nv_overlay_text(const char *text)
@@ -42,8 +49,10 @@ static unsigned nv_overlay_font(void)
 
 void nv_overlay_draw(void)
 {
-    uint32_t n = (uint32_t)strlen(nv_overlay.text);
-    if (!nv_overlay.on || !n) {
+    const bool said = SDL_GetTicks() < nv_overlay.until;
+    const char *text = said ? nv_overlay.said : nv_overlay.text;
+    uint32_t n = (uint32_t)strlen(text);
+    if ((!nv_overlay.on && !said) || !n) {
         return;
     }
     if (!nv_overlay.font && !(nv_overlay.font = nv_overlay_font())) {
@@ -55,7 +64,7 @@ void nv_overlay_draw(void)
     }
     const float w = 16.0f / NV_WIDTH * 2.0f, h = 16.0f / NV_HEIGHT * 2.0f, x0 = -1.0f + w, y0 = 1.0f - h;
     for (uint32_t i = 0; i < n; i++) {
-        int c = SDL_clamp(nv_overlay.text[i] - ' ', 0, 94);
+        int c = SDL_clamp(text[i] - ' ', 0, 94);
         for (int k = 0; k < 4; k++) {
             NvVertex o = { { x0 + w * (float)((int)i + (k & 1)), y0 - h * (float)(k >> 1), -1.0f, 1.0f },
                            { (float)(c % 16 + (k & 1)) / 16.0f, (float)(c / 16 + (k >> 1)) / 8.0f },

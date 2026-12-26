@@ -9,6 +9,12 @@
 bool nv_gxm_init(const NvShaders *shaders);
 /* Waits until nothing is drawn or shown any more, for the text screen (screen.h). */
 void nv_gxm_stop(void);
+/* The picture's size from the next frame, one of those the display can stretch over the screen: 0 960x544, 1 720x408,
+ * 2 640x368. */
+#define NV_SIZES 3
+void nv_gxm_set_size(int size);
+int nv_gxm_width(void);
+int nv_gxm_height(void);
 
 #ifdef NV_EMULATOR_SHADERS
 /* A build for an emulator, which has no shader compiler: other people's compiled shaders, not in this repository. */

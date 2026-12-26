@@ -20,8 +20,9 @@ Saves, settings and the log (`nuworld.log`) are in `ux0:data/crashwoc-nuworld/`.
 
 ## Controls
 
-The buttons are the PS2's. L and R are L1 and R1; the left and right halves of the touch screen are L2 and R2, its lower
-corners L3 and R3. SELECT + left on the D-pad shows the frame rate.
+The buttons are the PS2's. L and R are L1 and R1; the left and right halves of the rear touch pad are L2 and R2, the lower
+corners of the touch screen L3 and R3. SELECT + left on the D-pad shows the frame rate; SELECT + right changes the picture's
+size (720x408 at first, 640x368, 960x544), which the display stretches over the screen: smaller is faster.
 
 ## Not there yet
 

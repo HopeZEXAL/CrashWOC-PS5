@@ -26,6 +26,7 @@ typedef enum NvTest { NV_TEST_NONE, NV_TEST_PASS, NV_TEST_FAIL } NvTest; /* alph
 typedef enum NvFog { NV_FOG_NONE, NV_FOG_MIX, NV_FOG_DIM } NvFog;
 
 typedef struct NvState {
+    bool depth_only; /* no colour, and no shading for it */
     bool blend, zwrite, zalways, alpha_write;
     NwMtlBlend mode; /* as_colour: the shader writes the alpha as the colour */
     bool twice;      /* the blend is 2 x source x destination instead of mode */

@@ -13,7 +13,7 @@
 /* uLv is rows for row vectors, as four vectors so that no matrix convention matters. uMisc: the texcoords' offset, the
  * fog's scale. The colour goes through a texcoord: past 1.0 it must not be clamped before the texture. */
 static const char nv_vs_out[] =
-    "    float4 out vPos : POSITION, float2 out vUv : TEXCOORD0, float4 out vCol : TEXCOORD1,\n"
+    "    float4 out vPos : POSITION, float2 out vUv : TEXCOORD0, half4 out vCol : TEXCOORD1,\n"
     "    float3 out vFog : TEXCOORD2)\n"
     "{\n";
 
@@ -32,12 +32,12 @@ static const char nv_vs_clip_body[] =
 
 static const char nv_vs_end[] =
     "    vPos = p;\n"
-    "    vCol = aCol * uScale;\n"
+    "    vCol = half4(aCol * uScale);\n"
     "    vFog = float3((p.w - p.z) * uMisc.z, p.w * 0.25f, p.w);\n"
     "}\n";
 
 static const char nv_fs[] =
-    "float4 main(float2 vUv : TEXCOORD0, float4 vCol : TEXCOORD1\n"
+    "half4 main(float2 vUv : TEXCOORD0, half4 vCol : TEXCOORD1\n"
     "#if FOG\n"
     "    , float3 vFog : TEXCOORD2, uniform sampler2D uFog\n"
     "#endif\n"
@@ -45,13 +45,13 @@ static const char nv_fs[] =
     "    , uniform sampler2D uTex\n"
     "#endif\n"
     "#if TEST\n"
-    "    , uniform float uRef\n"
+    "    , uniform half uRef\n"
     "#endif\n"
     "    )\n"
     "{\n"
-    "    float4 c = vCol;\n"
+    "    half4 c = vCol;\n"
     "#if TEX\n"
-    "    c *= tex2D(uTex, vUv);\n"
+    "    c *= half4(tex2D(uTex, vUv));\n"
     "#endif\n"
     "#if TEST == 1\n"
     "    if (c.a < uRef) discard;\n"
@@ -59,10 +59,10 @@ static const char nv_fs[] =
     "    if (c.a >= uRef) discard;\n"
     "#endif\n"
     "#if FOG\n"
-    "    float4 f = tex2Dproj(uFog, vFog);\n"
-    "    c.rgb = min(c.rgb, float3(1.0f, 1.0f, 1.0f));\n"
+    "    half4 f = half4(tex2Dproj(uFog, vFog));\n"
+    "    c.rgb = min(c.rgb, half3(1.0h, 1.0h, 1.0h));\n"
     "#if COLOURED\n"
-    "    c.rgb *= tex2Dproj(uFog, float3(vFog.x, vFog.y * 3.0f, vFog.z)).rgb;\n"
+    "    c.rgb *= half3(tex2Dproj(uFog, float3(vFog.x, vFog.y * 3.0f, vFog.z)).rgb);\n"
     "#else\n"
     "    c.rgb *= f.a;\n"
     "#endif\n"

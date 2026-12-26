@@ -17,11 +17,13 @@ struct numtl_s;
 typedef struct NwGpuMesh {
     NwVifMesh mesh;
     unsigned int vao, vbo, ibo;
+    uint32_t alpha; /* vita/src/render.c's: what its vertices' alphas are */
 } NwGpuMesh;
 
 typedef struct NwGpuTex {
     NwTex tex;
     NwVuTexture gl;
+    uint32_t alpha; /* vita/src/render.c's: what its texels' alphas are */
 } NwGpuTex;
 
 typedef struct NwGpuSprites {

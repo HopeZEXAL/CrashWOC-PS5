@@ -36,14 +36,18 @@ typedef struct NvProgram {
 
 typedef struct NvFlip {
     void *address;
+    int size;
 } NvFlip;
+
+static const uint16_t nv_sizes[NV_SIZES][2] = { { 960, 544 }, { 720, 408 }, { 640, 368 } };
 
 static struct {
     SceGxmContext *context;
-    SceGxmRenderTarget *target;
+    SceGxmRenderTarget *target[NV_SIZES];
+    int size, next_size;
     SceGxmShaderPatcher *patcher;
     void *buffer[NV_BUFFERS];
-    SceGxmColorSurface surface[NV_BUFFERS];
+    SceGxmColorSurface surface[NV_SIZES][NV_BUFFERS];
     SceGxmSyncObject *sync[NV_BUFFERS];
     SceGxmDepthStencilSurface depth;
     int back, front;
@@ -65,7 +69,7 @@ static struct {
     const NvProgram *now_fs;
     unsigned now_tex;
     int now_sampler, now_depth, now_scissor[4];
-    bool now_fog, scene, full;
+    bool now_fog, now_depth_only, scene, full;
 } g;
 
 #define NV_TRY(call) \
@@ -116,7 +120,8 @@ static void *nv_usse_block(const char *name, uint32_t size, bool fragment, unsig
 static void nv_flip(const void *data)
 {
     const NvFlip *flip = data;
-    SceDisplayFrameBuf fb = { sizeof(fb), flip->address, NV_WIDTH, SCE_DISPLAY_PIXELFORMAT_A8B8G8R8, NV_WIDTH, NV_HEIGHT };
+    SceDisplayFrameBuf fb = { sizeof(fb), flip->address, NV_WIDTH, SCE_DISPLAY_PIXELFORMAT_A8B8G8R8,
+                              nv_sizes[flip->size][0], nv_sizes[flip->size][1] };
     sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     sceDisplayWaitVblankStart();
 }
@@ -199,12 +204,14 @@ bool nv_gxm_init(const NvShaders *shaders)
     NV_TRY(sceGxmCreateContext(&cp, &g.context));
 
     SceGxmRenderTargetParams rt = { 0 };
-    rt.width = NV_WIDTH;
-    rt.height = NV_HEIGHT;
     rt.scenesPerFrame = 1;
     rt.multisampleMode = SCE_GXM_MULTISAMPLE_NONE;
     rt.driverMemBlock = -1;
-    NV_TRY(sceGxmCreateRenderTarget(&rt, &g.target));
+    for (int i = 0; i < NV_SIZES; i++) {
+        rt.width = nv_sizes[i][0];
+        rt.height = nv_sizes[i][1];
+        NV_TRY(sceGxmCreateRenderTarget(&rt, &g.target[i]));
+    }
 
     for (int i = 0; i < NV_BUFFERS; i++) {
         g.buffer[i] = nv_block("nv_display", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, NV_WIDTH * NV_HEIGHT * 4,
@@ -213,9 +220,11 @@ bool nv_gxm_init(const NvShaders *shaders)
             return false;
         }
         memset(g.buffer[i], 0, NV_WIDTH * NV_HEIGHT * 4);
-        NV_TRY(sceGxmColorSurfaceInit(&g.surface[i], SCE_GXM_COLOR_FORMAT_A8B8G8R8, SCE_GXM_COLOR_SURFACE_LINEAR,
-                                      SCE_GXM_COLOR_SURFACE_SCALE_NONE, SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, NV_WIDTH,
-                                      NV_HEIGHT, NV_WIDTH, g.buffer[i]));
+        for (int s = 0; s < NV_SIZES; s++) {
+            NV_TRY(sceGxmColorSurfaceInit(&g.surface[s][i], SCE_GXM_COLOR_FORMAT_A8B8G8R8, SCE_GXM_COLOR_SURFACE_LINEAR,
+                                          SCE_GXM_COLOR_SURFACE_SCALE_NONE, SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT,
+                                          nv_sizes[s][0], nv_sizes[s][1], NV_WIDTH, g.buffer[i]));
+        }
         NV_TRY(sceGxmSyncObjectCreate(&g.sync[i]));
     }
     const uint32_t dw = (NV_WIDTH + SCE_GXM_TILE_SIZEX - 1) & ~(SCE_GXM_TILE_SIZEX - 1u),
@@ -282,6 +291,21 @@ bool nv_gxm_init(const NvShaders *shaders)
         fences[i] = 0;
     }
     return g.pool != NULL;
+}
+
+void nv_gxm_set_size(int size)
+{
+    g.next_size = SDL_clamp(size, 0, NV_SIZES - 1);
+}
+
+int nv_gxm_width(void)
+{
+    return nv_sizes[g.next_size][0];
+}
+
+int nv_gxm_height(void)
+{
+    return nv_sizes[g.next_size][1];
 }
 
 void nv_gxm_stop(void)
@@ -489,7 +513,9 @@ void nv_gpu_begin(void)
         sceGxmNotificationWait(&fence);
     }
     g.used = 0;
-    int err = sceGxmBeginScene(g.context, 0, g.target, NULL, NULL, g.sync[g.back], &g.surface[g.back], &g.depth);
+    g.size = g.next_size;
+    int err = sceGxmBeginScene(g.context, 0, g.target[g.size], NULL, NULL, g.sync[g.back], &g.surface[g.size][g.back],
+                               &g.depth);
     g.scene = err >= 0;
     if (err < 0) {
         nw_log_error(NW_LOG_GFX, "sceGxmBeginScene: 0x%08x", (unsigned)err);
@@ -501,7 +527,10 @@ void nv_gpu_begin(void)
     g.now_depth = g.now_sampler = -1;
     g.now_scissor[0] = -1;
     g.now_fog = false;
-    sceGxmSetViewport(g.context, NV_WIDTH / 2.0f, NV_WIDTH / 2.0f, NV_HEIGHT / 2.0f, -NV_HEIGHT / 2.0f, 0.5f, 0.5f);
+    const float w = nv_sizes[g.size][0] / 2.0f, h = nv_sizes[g.size][1] / 2.0f;
+    sceGxmSetViewport(g.context, w, w, h, -h, 0.5f, 0.5f);
+    g.now_depth_only = false;
+    sceGxmSetFrontFragmentProgramEnable(g.context, SCE_GXM_FRAGMENT_PROGRAM_ENABLED);
     sceGxmSetCullMode(g.context, SCE_GXM_CULL_NONE);
     sceGxmSetFrontStencilFunc(g.context, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
                               SCE_GXM_STENCIL_OP_KEEP, 0, 0);
@@ -524,8 +553,8 @@ void nv_gpu_end(void)
     g.fence[g.slot] = ++g.fences;
     SceGxmNotification fence = { sceGxmGetNotificationRegion() + g.slot, g.fence[g.slot] };
     sceGxmEndScene(g.context, NULL, &fence);
-    sceGxmPadHeartbeat(&g.surface[g.back], g.sync[g.back]);
-    NvFlip flip = { g.buffer[g.back] };
+    sceGxmPadHeartbeat(&g.surface[g.size][g.back], g.sync[g.back]);
+    NvFlip flip = { g.buffer[g.back], g.size };
     sceGxmDisplayQueueAddEntry(g.sync[g.front], g.sync[g.back], &flip);
     g.front = g.back;
     g.back = (g.back + 1) % NV_BUFFERS;
@@ -611,6 +640,11 @@ static bool nv_state(const NvState *s, int vs)
         g.now_fog = false;
         sceGxmSetFragmentProgram(g.context, p->program);
     }
+    if (g.now_depth_only != s->depth_only) {
+        g.now_depth_only = s->depth_only;
+        sceGxmSetFrontFragmentProgramEnable(g.context, s->depth_only ? SCE_GXM_FRAGMENT_PROGRAM_DISABLED
+                                                                     : SCE_GXM_FRAGMENT_PROGRAM_ENABLED);
+    }
     int depth = s->zalways | s->zwrite << 1;
     if (g.now_depth != depth) {
         g.now_depth = depth;
@@ -622,8 +656,10 @@ static bool nv_state(const NvState *s, int vs)
         bool all = s->scissor[0] <= 0 && s->scissor[1] <= 0 && s->scissor[2] >= NV_WIDTH - 1 && s->scissor[3] >= NV_HEIGHT - 1;
         /* By 32x32 tiles: the game's smaller scissors only bound what its own geometry covers. */
         sceGxmSetRegionClip(g.context, all ? SCE_GXM_REGION_CLIP_NONE : SCE_GXM_REGION_CLIP_OUTSIDE,
-                            (unsigned)s->scissor[0], (unsigned)s->scissor[1], (unsigned)s->scissor[2],
-                            (unsigned)s->scissor[3]);
+                            (unsigned)(s->scissor[0] * nv_sizes[g.size][0] / NV_WIDTH),
+                            (unsigned)(s->scissor[1] * nv_sizes[g.size][1] / NV_HEIGHT),
+                            (unsigned)(s->scissor[2] * nv_sizes[g.size][0] / NV_WIDTH),
+                            (unsigned)(s->scissor[3] * nv_sizes[g.size][1] / NV_HEIGHT));
     }
     if (p->tex >= 0 && s->tex) {
         NvTexture *t = (NvTexture *)(uintptr_t)s->tex;

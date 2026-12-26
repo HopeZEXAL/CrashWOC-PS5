@@ -210,7 +210,25 @@ static void nw_vt_swap(void)
     }
 }
 
-/* The front touch screen's halves are L2 and R2, its lower corners L3 and R3. SELECT + left on the D-pad: the frame rate. */
+static int nw_vt_sized;
+
+/* Kept in a file: 0 960x544, 1 720x408, 2 640x368. */
+static void nw_vt_size(int size, bool chosen)
+{
+    nw_vt_sized = size;
+    nv_gxm_set_size(size);
+    if (chosen) {
+        char text[32];
+        SDL_snprintf(text, sizeof(text), "Picture: %dx%d", nv_gxm_width(), nv_gxm_height());
+        nv_overlay_say(text);
+        SDL_snprintf(text, sizeof(text), "%d\n", size);
+        SDL_SaveFile(NW_VT_ROOT "picture.txt", text, SDL_strlen(text));
+        nw_log_info(NW_LOG_GFX, "picture: %dx%d", nv_gxm_width(), nv_gxm_height());
+    }
+}
+
+/* The rear touch pad's halves are L2 and R2, the touch screen's lower corners L3 and R3. SELECT with the D-pad: left the
+ * frame rate, right the picture's size. */
 static void nw_vt_pad(void)
 {
     static const struct {
@@ -222,15 +240,18 @@ static void nw_vt_pad(void)
         { SCE_CTRL_LEFT, NW_PAD_LEFT },       { SCE_CTRL_RIGHT, NW_PAD_RIGHT },       { SCE_CTRL_LTRIGGER, NW_PAD_L1 },
         { SCE_CTRL_RTRIGGER, NW_PAD_R1 },     { SCE_CTRL_START, NW_PAD_START },       { SCE_CTRL_SELECT, NW_PAD_SELECT },
     };
-    static bool held;
+    static uint32_t held;
     SceCtrlData pad = { 0 };
     SceTouchData touch = { 0 };
     if (sceCtrlPeekBufferPositive(0, &pad, 1) < 0) {
         return;
     }
-    bool combo = pad.buttons & SCE_CTRL_SELECT && pad.buttons & SCE_CTRL_LEFT;
-    if (combo && !held) {
+    uint32_t combo = pad.buttons & SCE_CTRL_SELECT ? pad.buttons & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT) : 0;
+    if (combo & ~held & SCE_CTRL_LEFT) {
         nv_overlay_toggle();
+    }
+    if (combo & ~held & SCE_CTRL_RIGHT) {
+        nw_vt_size((nw_vt_sized + 1) % NV_SIZES, true);
     }
     held = combo;
     NwPadInput in = { .lx = pad.lx, .ly = pad.ly, .rx = pad.rx, .ry = pad.ry };
@@ -238,13 +259,17 @@ static void nw_vt_pad(void)
         in.buttons |= pad.buttons & map[i].vita ? map[i].ps2 : 0;
     }
     if (combo) {
-        in.buttons &= (uint16_t)~(NW_PAD_SELECT | NW_PAD_LEFT);
+        in.buttons &= (uint16_t)~(NW_PAD_SELECT | NW_PAD_LEFT | NW_PAD_RIGHT);
     }
     if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1) >= 0) {
         for (SceUInt32 i = 0; i < touch.reportNum && i < SCE_TOUCH_MAX_REPORT; i++) {
             int x = touch.report[i].x, y = touch.report[i].y; /* 1920 x 1088 */
-            bool corner = y > 800 && (x < 400 || x >= 1520);
-            in.buttons |= x < 960 ? corner ? NW_PAD_L3 : NW_PAD_L2 : corner ? NW_PAD_R3 : NW_PAD_R2;
+            in.buttons |= y <= 800 ? 0 : x < 400 ? NW_PAD_L3 : x >= 1520 ? NW_PAD_R3 : 0;
+        }
+    }
+    if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &touch, 1) >= 0) {
+        for (SceUInt32 i = 0; i < touch.reportNum && i < SCE_TOUCH_MAX_REPORT; i++) {
+            in.buttons |= touch.report[i].x < 960 ? NW_PAD_L2 : NW_PAD_R2;
         }
     }
     in.l2 = in.buttons & NW_PAD_L2 ? 255 : 0;
@@ -290,6 +315,9 @@ static void nw_vt_graphics(void)
     if (!nv_gxm_init(&nw_vt_shaders) || !nv_render_init()) {
         nw_vt_fail("The graphics did not start.", "See the log.");
     }
+    char *size = SDL_LoadFile(NW_VT_ROOT "picture.txt", NULL);
+    nw_vt_size(size ? SDL_clamp(SDL_atoi(size), 0, NV_SIZES - 1) : 1, false);
+    SDL_free(size);
 }
 
 /* Once a second for the screen, every ten for the log. */
@@ -297,13 +325,14 @@ static void nw_vt_measure(bool drawn)
 {
     static uint64_t since, edges;
     static unsigned frames, seconds;
-    static uint32_t cpu, slowest;
+    static uint32_t cpu, wait, slowest;
     static uint32_t draws, tris;
     uint64_t now = SDL_GetTicksNS();
     if (drawn) {
         NvStats s = nv_render_stats();
         frames++;
         cpu += s.cpu_us;
+        wait += s.wait_us;
         slowest = SDL_max(slowest, s.cpu_us);
         draws = s.draws;
         tris = s.tris;
@@ -314,8 +343,8 @@ static void nw_vt_measure(bool drawn)
     double secs = (double)(now - since) / 1e9;
     uint64_t e = nw_game_edges();
     char text[128];
-    SDL_snprintf(text, sizeof(text), "%.0f FPS  draw %.1f ms  %u draws %uk tris", frames / secs,
-                 frames ? cpu / 1000.0 / frames : 0.0, (unsigned)draws, (unsigned)(tris / 1000));
+    SDL_snprintf(text, sizeof(text), "%.0f FPS  draw %.1f  wait %.1f  %u draws %uk tris  %dp",
+                 frames / secs, frames ? cpu / 1000.0 / frames : 0.0, frames ? wait / 1000.0 / frames : 0.0, (unsigned)draws, (unsigned)(tris / 1000), nv_gxm_height());
     nv_overlay_text(text);
     if (since && ++seconds % 10 == 0) {
         struct mallinfo mem = mallinfo();
@@ -326,7 +355,7 @@ static void nw_vt_measure(bool drawn)
     since = now;
     edges = e;
     frames = 0;
-    cpu = 0;
+    cpu = wait = 0;
 }
 
 int main(void)
@@ -338,6 +367,7 @@ int main(void)
     sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_1);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+    sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
     nw_screen_init();
     sceIoMkdir("ux0:data", 0777);
     sceIoMkdir("ux0:data/" NW_PATHS_APP, 0777);

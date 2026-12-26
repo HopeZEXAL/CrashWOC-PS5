@@ -1,6 +1,7 @@
 /* gpu.h on OpenGL 3.3, to see the Vita's renderer on a PC; its shaders say what gpu_gxm.c's say. */
 #include "gpu_gl.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -67,6 +68,51 @@ static GLuint shader(GLenum type, const char *a, const char *b)
     return s;
 }
 
+/* NV_COUNT=1: the pixels each kind of draw shades, tests or not. A tiled GPU shades an opaque pixel once whatever the
+ * overdraw; the rest it shades every time. */
+static GLuint state(const NvState *s, int vs);
+
+static struct {
+    bool on;
+    GLuint query;
+    uint64_t opaque, tested, blended, both, fogged;
+    void (SDLCALL *gen)(GLsizei, GLuint *), (SDLCALL *begin)(GLenum, GLuint), (SDLCALL *end)(GLenum),
+        (SDLCALL *get)(GLuint, GLenum, GLuint *);
+} count;
+
+static void count_init(void)
+{
+    count.on = SDL_getenv("NV_COUNT") != NULL;
+    count.gen = (void (SDLCALL *)(GLsizei, GLuint *))SDL_GL_GetProcAddress("glGenQueries");
+    count.begin = (void (SDLCALL *)(GLenum, GLuint))SDL_GL_GetProcAddress("glBeginQuery");
+    count.end = (void (SDLCALL *)(GLenum))SDL_GL_GetProcAddress("glEndQuery");
+    count.get = (void (SDLCALL *)(GLuint, GLenum, GLuint *))SDL_GL_GetProcAddress("glGetQueryObjectuiv");
+    if (count.on) {
+        count.gen(1, &count.query);
+    }
+}
+
+static void draw_elements(const NvState *s, int vs, GLsizei n)
+{
+    if (count.on && !s->depth_only) {
+        GLuint pixels = 0;
+        glColorMask(0, 0, 0, 0);
+        glDepthMask(0);
+        if (s->test) { /* every pixel, whatever its alpha */
+            GLuint p = g.prog[vs][s->tex != 0][s->test][s->fog ? s->fog + (g.fogcol ? 3 : 0) : 0];
+            glUniform4f(glGetUniformLocation(p, "u_ref"), s->test == NV_TEST_PASS ? -1.0f : 1e9f, 0, 0, 0);
+        }
+        count.begin(0x8914, count.query);
+        glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_INT, NULL);
+        count.end(0x8914);
+        count.get(count.query, 0x8866, &pixels);
+        *(s->blend ? s->test ? &count.both : &count.blended : s->test ? &count.tested : &count.opaque) += pixels;
+        count.fogged += s->fog ? pixels : 0;
+        state(s, vs);
+    }
+    glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_INT, NULL);
+}
+
 bool nv_gpu_init(void)
 {
     for (int v = 0; v < 2; v++) {
@@ -104,6 +150,7 @@ bool nv_gpu_init(void)
     glBindBuffer(GL_ARRAY_BUFFER, g.order);
     glBufferData(GL_ARRAY_BUFFER, FRAME_VERTS * 4, q, GL_STATIC_DRAW);
     SDL_free(q);
+    count_init();
     g.verts = SDL_malloc(FRAME_VERTS * sizeof(*g.verts));
     glGenFramebuffers(1, &g.fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
@@ -196,6 +243,13 @@ void nv_gpu_begin(void)
 
 void nv_gpu_end(void)
 {
+    if (count.on) {
+        const double screen = NV_WIDTH * NV_HEIGHT;
+        printf("screens shaded: opaque %.1f (once each: 1.0), tested %.1f, blended %.1f, blended and tested %.1f; fogged %.1f\n",
+               (double)count.opaque / screen, (double)count.tested / screen, (double)count.blended / screen,
+               (double)count.both / screen, (double)count.fogged / screen);
+        count.opaque = count.tested = count.blended = count.both = count.fogged = 0;
+    }
 }
 
 NvVertex *nv_gpu_verts(uint32_t n)
@@ -234,7 +288,7 @@ static GLuint state(const NvState *s, int vs)
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(s->zalways ? GL_ALWAYS : GL_LEQUAL);
     glDepthMask(s->zwrite);
-    glColorMask(1, 1, 1, s->alpha_write);
+    glColorMask(!s->depth_only, !s->depth_only, !s->depth_only, s->alpha_write && !s->depth_only);
     if (s->twice) {
         glEnable(GL_BLEND);
         glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
@@ -275,7 +329,7 @@ void nv_gpu_draw_mesh(const NvState *s, const float lv[16], const float uvoff[2]
     glVertexAttribPointer(1, 2, GL_SHORT, GL_FALSE, sizeof(NwVifVertex), (void *)offsetof(NwVifVertex, tex));
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(NwVifVertex), (void *)offsetof(NwVifVertex, col));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx);
-    glDrawElements(GL_TRIANGLES, (GLsizei)nidx, GL_UNSIGNED_INT, NULL);
+    draw_elements(s, 0, (GLsizei)nidx);
 }
 
 void nv_gpu_draw(const NvState *s, const NvVertex *v, uint32_t n, unsigned idx, uint32_t nidx)
@@ -291,7 +345,7 @@ void nv_gpu_draw(const NvState *s, const NvVertex *v, uint32_t n, unsigned idx, 
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(*v), (void *)offsetof(NvVertex, uv));
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(*v), (void *)offsetof(NvVertex, col));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx == NV_ORDER ? g.order : idx == NV_QUADS ? g.quads : idx);
-    glDrawElements(GL_TRIANGLES, (GLsizei)nidx, GL_UNSIGNED_INT, NULL);
+    draw_elements(s, 1, (GLsizei)nidx);
 }
 
 bool gpu_gl_open(void)
