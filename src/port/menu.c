@@ -46,9 +46,11 @@ extern struct gtimer_s GlobalTimer;
 
 #define NW_MENUDY -0.120000005f /* game/game's static MENUDY */
 
+#if !defined(__PROSPERO__) && !defined(__vita__) && !defined(NW_PS2_TITLE)
 static char *nw_menu_mods[6] = {
     "MODS (SOON)", "MODS (BIENTOT)", "MODS (BALD)", "MOD (PRESTO)", "MODS (PRONTO)", "MODS (BINNENKORT)",
 };
+#endif
 
 static char *nw_menu_update_notice[6][2] = {
     { "NEW VERSION AVAILABLE", "PRESS u TO UPDATE" },
@@ -479,6 +481,7 @@ static void nw_menu_draw_quit(struct cursor_s *cursor, f32 *x, f32 *y, s32 *i)
     DrawMenuEntry(cursor, tbuf, x, y, i);
 }
 
+#if !defined(__PROSPERO__) && !defined(__vita__) && !defined(NW_PS2_TITLE)
 /* Retail's menu 0 with a grey MODS (SOON) line under LOAD GAME, one row more to centre. */
 static void nw_menu_title(struct cursor_s *cursor, s32 paused)
 {
@@ -508,6 +511,7 @@ static void nw_menu_title(struct cursor_s *cursor, s32 paused)
         Text3D(nw_menu_update_notice[Game.language][1], 0.95f, 0.82f, 1.0f, 0.3f, 0.3f, 0.3f, 8, colour);
     }
 }
+#endif
 
 static void nw_menu_pause(struct cursor_s *cursor, s32 paused)
 {
@@ -553,7 +557,7 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
         nw_menu_confirm(cursor, paused);
     } else if (cursor->menu == NW_MENU_UPDATE && (u32)Game.language < 6) {
         nw_menu_update_draw(cursor);
-#if !defined(__PROSPERO__) && !defined(NW_PS2_TITLE) /* the PS5 draws the PS2's title menu: no MODS (SOON) line */
+#if !defined(__PROSPERO__) && !defined(__vita__) && !defined(NW_PS2_TITLE) /* the PS5 and the Vita draw the PS2's title menu: no MODS (SOON) line */
     } else if (cursor->menu == 0 && (u32)Game.language < 6) {
         nw_menu_title(cursor, paused);
 #endif
@@ -566,7 +570,7 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
         nw_savemenu_draw(cursor);
     }
     /* 0: title, 3 and 4: pause; the PS5 shows the PS2's screens without the NuWorld version */
-#if defined(__PROSPERO__) || defined(NW_PS2_TITLE)
+#if defined(__PROSPERO__) || defined(__vita__) || defined(NW_PS2_TITLE)
     if (false) {
 #else
     if (cursor->menu == 0 || cursor->menu == NW_MENU_QUIT_TITLE || cursor->menu == NW_MENU_UPDATE ||

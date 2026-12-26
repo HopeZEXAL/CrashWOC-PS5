@@ -24,6 +24,7 @@
 #include "numath/numtx.h"
 #include "platform/log.h"
 #include "port/heap.h"
+#include "shim/shim.h"
 
 /* Declared by no header. */
 extern s32 Level;
@@ -37,7 +38,11 @@ void NuMtxMulVU0(struct numtx_s *dst, struct numtx_s *a, struct numtx_s *b);
 #define NW_BOSS_PICS_HUB 0x25
 #define NW_BOSS_PICS_ROOMS 5
 #define NW_BOSS_PICS_SIZE 256
+#ifdef __vita__
+#define NW_BOSS_PICS_SS 2 /* seconds of the first warp room's load */
+#else
 #define NW_BOSS_PICS_SS 3
+#endif
 #define NW_BOSS_PICS_BYTES 0x140000 /* weather.ghg, the largest, is 0x114416 bytes */
 #define NW_BOSS_PICS_GRID 128
 #define NW_BOSS_PICS_CUT 0.5f
@@ -336,7 +341,10 @@ static uint8_t *nw_pic_render(struct NUHGOBJ_s *o, int room)
     NwPicMesh m;
     memset(&m, 0, sizeof(m));
     nw_pic_collect(&m, o, pic->water);
-    uint8_t *out = m.failed ? NULL : nw_portrait_render(&m.m, &look, NW_BOSS_PICS_SIZE, NW_BOSS_PICS_SS);
+    uint8_t *out = NULL;
+    if (!m.failed) {
+        NW_EE_AWAY(out = nw_portrait_render(&m.m, &look, NW_BOSS_PICS_SIZE, NW_BOSS_PICS_SS));
+    }
     nw_pic_free(&m);
     return out;
 }

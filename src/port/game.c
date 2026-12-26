@@ -195,6 +195,11 @@ uint64_t nw_game_swaps(void)
     return (uint32_t)SDL_GetAtomicInt(&nw_game.swaps);
 }
 
+void nw_game_wake(void)
+{
+    nw_clock_wake(&nw_game.clock);
+}
+
 void nw_game_request_stop(void)
 {
     SDL_SetAtomicInt(&nw_game.stop, 1);

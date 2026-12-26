@@ -14,6 +14,7 @@
 #include "port/nugscn.h"
 #include "port/nw_newlib.h"
 #include "port/xfile.h"
+#include "shim/shim.h"
 
 #define nugscn_srcfile "..\\nu2crash.ps2\\nu3d\\nugscn.c"
 #define NW_GSCN_VERSION 6 /* scene_version */
@@ -131,8 +132,11 @@ static int nw_gscn_nheld, nw_gscn_heldcap;
 static NwGpuMesh *nw_gscn_mesh(void *stream, int size, bool ot, int obj, int mtl)
 {
     NwGpuMesh *mesh = SDL_calloc(1, sizeof(*mesh));
-    bool ok = mesh && (ot ? nw_vif_otbatch(&mesh->mesh, stream, (size_t)size)
-                          : nw_vif_decode(&mesh->mesh, stream, (size_t)size));
+    bool ok = false;
+    if (mesh) {
+        NW_EE_AWAY(ok = ot ? nw_vif_otbatch(&mesh->mesh, stream, (size_t)size)
+                           : nw_vif_decode(&mesh->mesh, stream, (size_t)size));
+    }
     if (ok && nw_room_look_loading() && nw_room_look_mesh(obj, mtl, &mesh->mesh)) {
         if (nw_gscn_nheld == nw_gscn_heldcap) {
             int cap = nw_gscn_heldcap ? nw_gscn_heldcap * 2 : 32;

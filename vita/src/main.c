@@ -47,6 +47,8 @@ unsigned int sceUserMainThreadStackSize = 1024 * 1024;
 
 int nw_game_main(int argc, char **argv);
 extern int LANGUAGEOPTION;
+extern volatile int bgload_complete;
+extern int64_t frameout_count;
 extern int GlobalTimer; /* a gtimer_s, whose first member counts the game's steps */
 void BGLoadLevel(void);
 
@@ -396,6 +398,32 @@ static void nw_vt_graphics(void)
 }
 
 /* Once a second for the screen, every ten for the log. */
+/* How smoothly a loading screen ran: one line for each. */
+static void nw_vt_measure_load(bool drawn)
+{
+    static uint64_t since, last, longest;
+    static unsigned frames;
+    const uint64_t now = SDL_GetTicksNS();
+    if (bgload_complete) {
+        if (since && now - since > SDL_NS_PER_SECOND / 2) {
+            nw_log_info(NW_LOG_GFX, "a loading screen: %.1f s at %.0f FPS, longest stop %d ms", (now - since) / 1e9,
+                        frames * 1e9 / (double)(now - since), (int)(longest / 1000000));
+        }
+        since = 0;
+        return;
+    }
+    if (!since) {
+        since = last = now;
+        frames = 0;
+        longest = 0;
+    }
+    if (drawn) {
+        longest = SDL_max(longest, now - last);
+        last = now;
+        frames++;
+    }
+}
+
 static void nw_vt_measure(bool drawn)
 {
     static uint64_t since, edges;
@@ -513,6 +541,8 @@ int main(void)
     nw_stub_set_continue(true);
     nw_cloud_packed = true;
     nw_game_on_swap(nw_vt_swap);
+    nw_ee_set_parallel(true);
+    nw_ps2video_set_late_runs(&frameout_count);
     if (!nw_game_start(nw_game_main, 1, nw_vt_argv)) {
         nw_vt_fail("No game thread.", SDL_GetError());
     }
@@ -526,6 +556,7 @@ int main(void)
             nw_log_info(NW_LOG_GFX, "first frame drawn");
         }
         nw_vt_measure(drawn);
+        nw_vt_measure_load(drawn);
         if (!drawn) {
             SDL_Delay(1);
         } else {

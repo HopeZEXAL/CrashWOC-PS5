@@ -365,7 +365,8 @@ static int nw_load_packed(int fh, NwLoadRead read, NwLoadSeek seek, int total, u
         free(beside);
         nw_load_fail("read failed", (unsigned)length, (unsigned)total);
     }
-    int64_t n = nw_rnc_unpack(at + NW_RNC_HEADER - 4, at + length - 4, dest, dest + unpacked);
+    int64_t n;
+    NW_EE_AWAY(n = nw_rnc_unpack(at + NW_RNC_HEADER - 4, at + length - 4, dest, dest + unpacked));
     free(beside);
     if (n != (int64_t)unpacked) {
         nw_load_fail("damaged RNC stream", n < 0 ? 0 : (unsigned)n, unpacked);

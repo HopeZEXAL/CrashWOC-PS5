@@ -7,6 +7,7 @@
 #include "gfx/rndr.h"
 #include "nu3d/nutex.h"
 #include "nucore/nuerror.h"
+#include "shim/shim.h"
 
 #define nutex_srcfile "..\\nu2crash.ps2\\nu3d\\nutex.c"
 #define NUTEX_VALID 0x10000
@@ -117,7 +118,11 @@ int nw_tex_create_native(void *data, NwTexRecolour recolour, const void *user)
     ps2tex->th = nw_log2(entry->height);
 
     NwGpuTex *gpu = SDL_calloc(1, sizeof(*gpu));
-    if (!gpu || !nw_tex_decode(&gpu->tex, data, (size_t)(chunk - (uint8_t *)data))) {
+    bool ok = false;
+    if (gpu) {
+        NW_EE_AWAY(ok = nw_tex_decode(&gpu->tex, data, (size_t)(chunk - (uint8_t *)data)));
+    }
+    if (!ok) {
         NuErrorProlog(nutex_srcfile, 0)("texture %d: %s", slot + 1, gpu ? SDL_GetError() : "out of memory");
     }
     if (recolour) {

@@ -108,7 +108,12 @@ int sceRead(int fd, void *addr, int size)
     }
     nw_ee_yield();
     nw_nusound_cd_moved();
-    int64_t n = size > 0 ? nw_vfs_read(f, addr, (size_t)size) : 0;
+    int64_t n = 0;
+    if (size >= 2048) {
+        NW_EE_AWAY(n = nw_vfs_read(f, addr, (size_t)size));
+    } else if (size > 0) {
+        n = nw_vfs_read(f, addr, (size_t)size);
+    }
     nw_shim_disc_time(fd, size > 0 ? (int64_t)size * NW_DISC_US_PER_100_BYTES / 100 : 0);
     return n < 0 ? -NW_SCE_EIO : (int)n;
 }

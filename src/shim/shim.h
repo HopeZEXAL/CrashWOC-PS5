@@ -51,6 +51,20 @@ void nw_pad_frame(const NwPadInput *in, struct nupadframe_s *data);
 void nw_ee_schedule(void);
 /* A yield point of the threads other than main (file reads): delivers the vblanks due. */
 void nw_ee_yield(void);
+/* Work on memory of its own (a file read, an unpacking) that the other EE threads run beside, where nw_ee_set_parallel
+ * asked for it; a thread other than main's. NW_EE_AWAY(work); */
+void nw_ee_set_parallel(bool on);
+bool nw_ee_away(void);
+void nw_ee_back(bool away, int self);
+int nw_ee_self(void);
+#define NW_EE_AWAY(...) \
+    do { \
+        nw_ee_yield(); \
+        const int nw_ee_self_ = nw_ee_self(); \
+        const bool nw_ee_away_ = nw_ee_away(); \
+        __VA_ARGS__; \
+        nw_ee_back(nw_ee_away_, nw_ee_self_); \
+    } while (0)
 /* NW_HOST_IDLE (decomp nu_port.h): an EE thread's final spin waits for the next vblank. */
 void nw_ee_idle(void);
 /* The thread entry whose disc reads take the PS2's time (BGLoadLevel), and whether it runs now. */

@@ -4,6 +4,10 @@
 
 #include <SDL3/SDL.h>
 
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#endif
+
 #include "port/game.h"
 #include "shim/shim.h"
 
@@ -62,6 +66,8 @@ typedef struct NwEeThread {
     void *arg;
     SDL_Thread *host;
     bool kill; /* under lock */
+    bool away; /* gave the baton up for work of its own (nw_ee_away) */
+    SDL_AtomicInt back; /* and has done it */
     jmp_buf exit;
 } NwEeThread;
 
@@ -75,6 +81,7 @@ static struct {
     SDL_AtomicInt terminated;
     uint64_t terminated_at[NW_EE_ENDS];
     unsigned park_after;
+    bool parallel;
 } nw_ee = { .threads = { { .used = true, .status = NW_EE_READY, .prio = 1 } } };
 
 /* Ids are the index + 1: bgload takes 0 for "no semaphore". */
@@ -96,13 +103,18 @@ static NwEeThread *nw_ee_thread(int thid, int *error)
     return NULL;
 }
 
+static bool nw_ee_ready(NwEeThread *t)
+{
+    return t->used && t->status == NW_EE_READY && (!t->away || SDL_GetAtomicInt(&t->back));
+}
+
 /* Highest priority is the lowest number; the running thread keeps the CPU on a tie. */
 static int nw_ee_pick(void)
 {
-    int best = nw_ee.threads[nw_ee.current].status == NW_EE_READY ? nw_ee.current : -1;
+    int best = nw_ee_ready(&nw_ee.threads[nw_ee.current]) ? nw_ee.current : -1;
     for (int i = 0; i < NW_EE_THREADS; i++) {
-        const NwEeThread *t = &nw_ee.threads[i];
-        if (t->used && t->status == NW_EE_READY && (best < 0 || t->prio < nw_ee.threads[best].prio)) {
+        NwEeThread *t = &nw_ee.threads[i];
+        if (nw_ee_ready(t) && (best < 0 || t->prio < nw_ee.threads[best].prio)) {
             best = i;
         }
     }
@@ -139,10 +151,15 @@ static void nw_ee_run_next(bool wait)
     for (;;) {
         int next = nw_ee_pick();
         if (next >= 0) {
-            if (next != nw_ee.current) {
-                nw_ee_switch(next, wait);
+            const int self = nw_ee.current;
+            if (next == self) {
+                return;
             }
-            return;
+            nw_ee_switch(next, wait);
+            if (!wait) {
+                return;
+            }
+            continue; /* the baton is back: to run, or to wait for an edge as the others are away */
         }
         nw_ee.idling = true;
         nw_game_yield(true);
@@ -162,6 +179,43 @@ void nw_ee_yield(void)
     if (nw_ee.current != 0) {
         nw_game_yield(false);
     }
+}
+
+void nw_ee_set_parallel(bool on)
+{
+    nw_ee.parallel = on;
+}
+
+/* The main thread takes the baton even while it waits: it is the one that then waits for the edges. */
+bool nw_ee_away(void)
+{
+    if (!nw_ee.parallel || nw_ee.current == 0 || nw_ee.idling) {
+        return false;
+    }
+    NwEeThread *t = &nw_ee.threads[nw_ee.current];
+    SDL_SetAtomicInt(&t->back, 0);
+    t->away = true;
+    nw_ee_switch(0, false);
+    return true;
+}
+
+void nw_ee_back(bool away, int self)
+{
+    if (!away) {
+        return;
+    }
+    NwEeThread *t = &nw_ee.threads[self];
+    SDL_SetAtomicInt(&t->back, 1);
+    nw_game_wake();
+    SDL_LockMutex(nw_ee.lock);
+    nw_ee_wait_baton(self);
+    SDL_UnlockMutex(nw_ee.lock);
+    t->away = false;
+}
+
+int nw_ee_self(void)
+{
+    return nw_ee.current;
 }
 
 void nw_ee_idle(void)
@@ -200,6 +254,11 @@ __attribute__((no_sanitize("function"))) static int SDLCALL nw_ee_host_run(void 
 {
     NwEeThread *t = arg;
     int self = (int)(t - nw_ee.threads);
+#ifdef __vita__
+    /* The sound's core, below the sound: what it does away holds nothing up. */
+    sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_2);
+    sceKernelChangeThreadPriority(sceKernelGetThreadId(), sceKernelGetThreadCurrentPriority() + 8);
+#endif
     nw_game_host_enter();
     if (setjmp(t->exit) == 0) {
         SDL_LockMutex(nw_ee.lock);

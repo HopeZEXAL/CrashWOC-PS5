@@ -46,6 +46,8 @@ uint64_t nw_game_wait_edge(uint64_t seen, int32_t timeout_ms);
 uint64_t nw_game_watch_edge(uint64_t seen, int32_t timeout_ms);
 uint64_t nw_game_swaps(void);
 /* Parks the running EE thread at its next yield point, without waiting. */
+/* Ends the waits for an edge under way, without one. */
+void nw_game_wake(void);
 void nw_game_request_stop(void);
 NwGameState nw_game_stop(uint32_t timeout_ms);
 const char *nw_game_error(void);

@@ -42,6 +42,8 @@ static char nw_ps2video_file[] = "ps2video.c";
 static SDL_AtomicInt nw_vbs_intc;
 static int nw_vbe_intc;
 
+static int64_t *nw_swap_count; /* frameout_count, with late runs */
+static uint64_t nw_swap_edge;
 static int nw_in_vblank;           /* in_vblank_end: inside a vblank interrupt */
 static int nw_handlers_installed;
 static int nw_vbe_handler;         /* vblank_end_handler */
@@ -355,6 +357,23 @@ static void nw_busy_measure(void)
     last_waited = waited;
 }
 
+void nw_ps2video_set_late_runs(int64_t *frameout_count)
+{
+    nw_swap_count = frameout_count;
+}
+
+/* The game steps once for every vblank since its last reading, and at least once. Two frames that end within one field
+ * make a step no vblank is there for: the reading moves on by it, or the next vblank would be stepped twice. */
+static void nw_swap_settle(void)
+{
+    static int64_t last;
+    const int64_t now = *nw_swap_count;
+    if (now == last || now == last - 1) {
+        *nw_swap_count = now + 1;
+    }
+    last = *nw_swap_count;
+}
+
 int nw_ps2video_busy(int *busy_us, int *steps_us, int *scene_us)
 {
     *busy_us = SDL_SetAtomicInt(&nw_busy_us, 0);
@@ -581,7 +600,14 @@ int NuPs2ScreenSwap(int vsync)
         NuDebugMsgProlog(nw_ps2video_file, 0x921)("swap not");
     }
     if (!nw_in_vblank) {
-        nw_field_parity = ps2video_novsync ? 0 : sceGsSyncV(0);
+        /* A frame that took longer than a field goes on at once, when asked to: waiting for the next would halve its rate.
+         * The game counts the fields itself, so its speed stays. */
+        const bool late = nw_swap_count && nw_game_edges() > nw_swap_edge;
+        if (nw_swap_count) {
+            nw_swap_settle();
+        }
+        nw_field_parity = ps2video_novsync ? 0 : late ? (int)(nw_game_yield(false) & 1) : sceGsSyncV(0);
+        nw_swap_edge = nw_game_edges();
     } else {
         nw_field_parity = 1 - nw_field_parity;
     }
