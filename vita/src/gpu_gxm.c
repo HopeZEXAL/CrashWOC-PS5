@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#include <arm_neon.h>
+
 #include <SDL3/SDL.h>
 #include <psp2/display.h>
 #include <psp2/gxm.h>
@@ -53,7 +55,8 @@ static struct {
     int back, front;
     void *pool;
     uint8_t *frame[NV_FRAMES];
-    uint32_t used, slot, fence[NV_FRAMES], fences;
+    uint8_t *work; /* the frame's memory is made here, in cached memory, and copied: the GPU's is far too slow for that */
+    uint32_t pushed, used, slot, fence[NV_FRAMES], fences;
     uint16_t *quads, *order;
     const NvShaders *shaders;
     SceGxmShaderPatcherId fs_id[NV_FS_COUNT];
@@ -264,6 +267,9 @@ bool nv_gxm_init(const NvShaders *shaders)
             return false;
         }
     }
+    if (!(g.work = SDL_aligned_alloc(64, NV_FRAME_BYTES))) {
+        return false;
+    }
     g.order = nv_main_block("nv_order", NV_MAX_VERTS * 2);
     g.quads = nv_main_block("nv_quads", NV_MAX_VERTS / 4 * 6 * 2);
     if (!g.order || !g.quads) {
@@ -465,12 +471,32 @@ void nv_gpu_idle(void)
 
 static void *nv_frame_alloc(uint32_t size)
 {
-    uint32_t at = (g.used + 15) & ~15u;
-    if (at + size > NV_FRAME_BYTES) {
+    uint32_t at = (g.used + 63) & ~63u;
+    if (at + size > NV_FRAME_BYTES - 64) {
         return NULL;
     }
     g.used = at + size;
-    return g.frame[g.slot] + at;
+    return g.work + at;
+}
+
+/* What was written since the last time, to where the GPU reads it. */
+static void nv_frame_push(void)
+{
+    const uint8_t *from = g.work + g.pushed;
+    uint8_t *to = g.frame[g.slot] + g.pushed;
+    for (uint32_t n = (g.used - g.pushed + 63) / 64; n; n--, from += 64, to += 64) {
+        __builtin_prefetch(from + 256);
+        vst1q_u8(to, vld1q_u8(from));
+        vst1q_u8(to + 16, vld1q_u8(from + 16));
+        vst1q_u8(to + 32, vld1q_u8(from + 32));
+        vst1q_u8(to + 48, vld1q_u8(from + 48));
+    }
+    g.pushed = g.used;
+}
+
+static void *nv_frame_gpu(const void *work)
+{
+    return g.frame[g.slot] + ((const uint8_t *)work - g.work);
 }
 
 NvVertex *nv_gpu_verts(uint32_t n)
@@ -484,7 +510,7 @@ unsigned nv_gpu_frame_indices(const uint32_t *idx, uint32_t n)
     for (uint32_t i = 0; mem && i < n; i++) {
         mem[i] = (uint16_t)idx[i];
     }
-    return (unsigned)(uintptr_t)mem;
+    return mem ? (unsigned)(uintptr_t)nv_frame_gpu(mem) : 0;
 }
 
 void nv_gpu_fog(const uint8_t rgba[2][NV_FOG_SIZE][4], float zmax, bool coloured)
@@ -494,7 +520,8 @@ void nv_gpu_fog(const uint8_t rgba[2][NV_FOG_SIZE][4], float zmax, bool coloured
         return;
     }
     memcpy(mem, rgba, NV_FOG_SIZE * 2 * 4);
-    sceGxmTextureInitLinear(&g.fog, mem, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, NV_FOG_SIZE, 2, 1);
+    nv_frame_push();
+    sceGxmTextureInitLinear(&g.fog, nv_frame_gpu(mem), SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, NV_FOG_SIZE, 2, 1);
     sceGxmTextureSetMinFilter(&g.fog, SCE_GXM_TEXTURE_FILTER_LINEAR);
     sceGxmTextureSetMagFilter(&g.fog, SCE_GXM_TEXTURE_FILTER_LINEAR);
     sceGxmTextureSetUAddrMode(&g.fog, SCE_GXM_TEXTURE_ADDR_CLAMP);
@@ -512,7 +539,7 @@ void nv_gpu_begin(void)
     if (g.fence[g.slot]) {
         sceGxmNotificationWait(&fence);
     }
-    g.used = 0;
+    g.pushed = g.used = 0;
     g.size = g.next_size;
     int err = sceGxmBeginScene(g.context, 0, g.target[g.size], NULL, NULL, g.sync[g.back], &g.surface[g.size][g.back],
                                &g.depth);
@@ -692,6 +719,19 @@ static bool nv_state(const NvState *s, int vs)
     return true;
 }
 
+/* float4s: sceGxmSetUniformDataF without its going over every number. */
+static void nv_uniform(void *buffer, const SceGxmProgramParameter *p, const float *f, uint32_t vectors)
+{
+    if (p && sceGxmProgramParameterGetType(p) == SCE_GXM_PARAMETER_TYPE_F32) {
+        float *to = (float *)buffer + sceGxmProgramParameterGetResourceIndex(p);
+        for (; vectors; vectors--, f += 4, to += 4) {
+            vst1q_f32(to, vld1q_f32(f));
+        }
+    } else if (p) {
+        sceGxmSetUniformDataF(buffer, p, 0, vectors * 4, f);
+    }
+}
+
 static void nv_uniforms(const NvState *s, int vs, const float *lv, const float *uvoff)
 {
     void *u = NULL;
@@ -699,15 +739,11 @@ static void nv_uniforms(const NvState *s, int vs, const float *lv, const float *
         return;
     }
     const float misc[4] = { uvoff ? uvoff[0] : 0.0f, uvoff ? uvoff[1] : 0.0f, g.fog_scale, 0.0f };
-    if (lv && g.lv) {
-        sceGxmSetUniformDataF(u, g.lv, 0, 16, lv);
+    if (lv) {
+        nv_uniform(u, g.lv, lv, 4);
     }
-    if (g.misc[vs]) {
-        sceGxmSetUniformDataF(u, g.misc[vs], 0, 4, misc);
-    }
-    if (g.scale[vs]) {
-        sceGxmSetUniformDataF(u, g.scale[vs], 0, 4, s->scale);
-    }
+    nv_uniform(u, g.misc[vs], misc, 1);
+    nv_uniform(u, g.scale[vs], s->scale, 1);
     nv_test_vertex(g.shaders->vs[vs], u, lv, uvoff);
 }
 
@@ -718,6 +754,7 @@ void nv_gpu_draw_mesh(const NvState *s, const float lv[16], const float uvoff[2]
         return;
     }
     nv_uniforms(s, NV_VS_MESH, lv, uvoff);
+    nv_frame_push();
     sceGxmSetVertexStream(g.context, 0, (const void *)(uintptr_t)verts);
     sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, (const void *)(uintptr_t)idx, nidx);
 }
@@ -730,7 +767,8 @@ void nv_gpu_draw(const NvState *s, const NvVertex *v, uint32_t n, unsigned idx, 
     }
     nv_test_clip(v, n);
     nv_uniforms(s, NV_VS_CLIP, NULL, NULL);
-    sceGxmSetVertexStream(g.context, 0, v);
+    nv_frame_push();
+    sceGxmSetVertexStream(g.context, 0, nv_frame_gpu(v));
     sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16,
                idx == NV_ORDER   ? (const void *)g.order
                : idx == NV_QUADS ? (const void *)g.quads

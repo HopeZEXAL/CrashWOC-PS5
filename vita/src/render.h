@@ -7,10 +7,14 @@
 
 #include "gfx/packet.h"
 
+/* Where the time to make the draws goes. */
+enum { NV_TIME_MESHES, NV_TIME_SKINS, NV_TIME_PARTICLES, NV_TIME_VERTS, NV_TIMES };
+
 typedef struct NvStats {
     uint32_t draws, tris, skin_verts, dropped;
     uint32_t cpu_us;  /* making the draws */
     uint32_t wait_us; /* for the GPU, before that */
+    uint32_t ns[NV_TIMES];
 } NvStats;
 
 bool nv_render_init(void);

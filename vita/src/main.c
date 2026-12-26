@@ -326,6 +326,8 @@ static void nw_vt_measure(bool drawn)
     static uint64_t since, edges;
     static unsigned frames, seconds;
     static uint32_t cpu, wait, slowest;
+    static uint64_t parts[NV_TIMES];
+    static unsigned drawn_since;
     static uint32_t draws, tris;
     uint64_t now = SDL_GetTicksNS();
     if (drawn) {
@@ -333,6 +335,10 @@ static void nw_vt_measure(bool drawn)
         frames++;
         cpu += s.cpu_us;
         wait += s.wait_us;
+        drawn_since++;
+        for (int i = 0; i < NV_TIMES; i++) {
+            parts[i] += s.ns[i];
+        }
         slowest = SDL_max(slowest, s.cpu_us);
         draws = s.draws;
         tris = s.tris;
@@ -350,7 +356,14 @@ static void nw_vt_measure(bool drawn)
         struct mallinfo mem = mallinfo();
         nw_log_info(NW_LOG_GFX, "%s, slowest %.1f ms, game at %.1f Hz, heap %d MB, sound %d ms", text, slowest / 1000.0,
                     (double)(e - edges) / secs, (int)(mem.uordblks >> 20), nw_nusound_thread_us(NULL) / 1000);
-        slowest = 0;
+        if (drawn_since) {
+            const double each = 1e6 * drawn_since;
+            nw_log_info(NW_LOG_GFX, "  of a frame's drawing: meshes %.1f ms, characters %.1f, particles %.1f, loose triangles %.1f",
+                        (double)parts[NV_TIME_MESHES] / each, (double)parts[NV_TIME_SKINS] / each,
+                        (double)parts[NV_TIME_PARTICLES] / each, (double)parts[NV_TIME_VERTS] / each);
+        }
+        slowest = drawn_since = 0;
+        SDL_zeroa(parts);
     }
     since = now;
     edges = e;
