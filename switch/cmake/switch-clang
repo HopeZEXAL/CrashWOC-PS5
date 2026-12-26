@@ -1,0 +1,6 @@
+#!/bin/sh
+# clang for the Switch: devkitA64's newlib headers and ABI. The thread pointer libnx keeps is not the one clang reads, so TLS is emulated (libgcc's __emutls_get_address).
+D=${DEVKITPRO:?set DEVKITPRO to the devkitPro folder}
+exec "${NW_CLANG:-clang}" --target=aarch64-none-elf -mcpu=cortex-a57+crypto --sysroot="$D/devkitA64/aarch64-none-elf" \
+  -isystem "$D/devkitA64/aarch64-none-elf/include" -isystem "$D/portlibs/switch/include" -isystem "$D/libnx/include" \
+  -femulated-tls -fPIE -ffunction-sections -fdata-sections -fno-omit-frame-pointer -D__SWITCH__ -D_GNU_SOURCE "$@"

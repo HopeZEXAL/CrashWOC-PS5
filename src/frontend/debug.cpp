@@ -332,6 +332,18 @@ static void nw_debug_menu(const char *path, size_t len)
     }
 }
 
+#ifdef __SWITCH__
+static bool nw_pad_focus;
+/* The back button closes a popup or ends an edit first: a window only closes on a press that found nothing open. */
+static bool nw_pad_was_busy;
+
+static bool nw_pad_back(void)
+{
+    return !nw_pad_was_busy && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+           ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+}
+#endif
+
 static void nw_debug_panels(void)
 {
     const ImGuiViewport *vp = ImGui::GetMainViewport();
@@ -368,6 +380,12 @@ static void nw_debug_panels(void)
             item->fn(item->user);
             ImGui::PopItemWidth();
         }
+#ifdef __SWITCH__
+        if (nw_pad_back()) {
+            item->open = false;
+            nw_pad_focus = true; /* back to the menu window */
+        }
+#endif
         ImGui::End();
     }
 }
@@ -375,6 +393,17 @@ static void nw_debug_panels(void)
 static void nw_debug_set_shown(bool shown)
 {
     nw_debug.shown = shown;
+#ifdef __SWITCH__
+    /* The pad drives the menu while it is open. */
+    nw_pad_focus = shown;
+    if (shown) {
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_AutoFirst, NULL, 0);
+    } else {
+        ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, NULL, 0);
+    }
+#endif
     ImGui::GetIO().ClearInputKeys();
     ImGui::GetIO().ClearInputMouse();
     if (NW_DEBUG_TOUCH && !shown) {
@@ -524,7 +553,29 @@ void nw_debug_frame(void)
     }
     nw_ui_begin();
     bool close = false;
+#ifdef __SWITCH__
+    /* A menu bar never takes the pad's focus: the menus sit in a window. */
+    if (nw_debug.shown) {
+        if (nw_pad_focus) {
+            ImGui::SetNextWindowFocus();
+            nw_pad_focus = false;
+        }
+        const ImGuiViewport *vp = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - 16.0f, vp->WorkPos.y + 16.0f), ImGuiCond_Always,
+                                ImVec2(1.0f, 0.0f));
+        if (ImGui::Begin(NW_APP_NAME "###nw_pad_menu", NULL,
+                         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove)) {
+            ImGui::TextDisabled("%.0f fps  -  B: choose, A: back", ImGui::GetIO().Framerate);
+            ImGui::Separator();
+            nw_debug_menu("", 0);
+        }
+        close = nw_pad_back();
+        ImGui::End();
+    }
+    if (false && ImGui::BeginMainMenuBar()) {
+#else
     if (nw_debug.shown && ImGui::BeginMainMenuBar()) {
+#endif
         char rate[32];
         SDL_snprintf(rate, sizeof(rate), "%.0f fps", ImGui::GetIO().Framerate);
         if (!NW_DEBUG_TOUCH) {
@@ -547,6 +598,10 @@ void nw_debug_frame(void)
     if (nw_debug.prompt) {
         nw_debug_prompt_frame();
     }
+#ifdef __SWITCH__
+    nw_pad_was_busy = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) ||
+                      ImGui::IsAnyItemActive();
+#endif
     nw_ui_end();
     if (close) {
         nw_debug_set_shown(false);

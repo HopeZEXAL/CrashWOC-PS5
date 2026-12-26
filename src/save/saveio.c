@@ -98,6 +98,9 @@ bool nw_saveio_replace(const char *from, const char *to)
     if (rename(from, to) != 0) {
         return SDL_SetError("%s: cannot replace save: %s", to, strerror(errno));
     }
+#ifdef __SWITCH__
+    return true; /* a folder opens as no file there, so there is nothing to synchronize */
+#endif
     char *parent = SDL_strdup(to);
     if (!parent) {
         return false;

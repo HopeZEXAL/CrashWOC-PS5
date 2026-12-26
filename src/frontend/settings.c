@@ -497,6 +497,22 @@ void nw_settings_defaults(NwSettings *s)
     SDL_strlcpy(s->gpu, "auto", sizeof(s->gpu));
     nw_controls_defaults(&s->controls);
     nw_touch_defaults(&s->touch);
+#ifdef __SWITCH__
+    /* As CrashWOC-PS5 and CrashWOC-Vita: the PS2 game plus a chosen few NuWorld changes, each a switch in the menu. */
+    s->movement = (NwMovement)NW_MOVEMENT_RETAIL;
+    s->subtitles = true;
+    s->air_indicator = false;
+    s->relic_spin = false;
+    s->camera_stability = 0;
+    s->hub_gem = false;
+    s->holiday = false;
+    s->laser_gates = false;
+    s->boss_pics = false;
+    s->level_previews = false;
+    s->discord = false;
+    s->updates = false;
+    s->minidump = false;
+#endif
 }
 
 bool nw_settings_equal(const NwSettings *a, const NwSettings *b)

@@ -5,6 +5,8 @@
 #include <stdbool.h>
 
 #define NW_PATHS_APP "crashwoc-nuworld"
+/* The data folder on the Switch's SD card. */
+#define NW_PATHS_SWITCH_ROOT "/switch/" NW_PATHS_APP "/"
 #define NW_PATHS_PORTABLE "portable.txt"
 #define NW_PATHS_IMPORT "import"
 #define NW_PATHS_SAVES "saves"

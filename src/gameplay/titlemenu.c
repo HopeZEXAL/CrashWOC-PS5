@@ -764,6 +764,9 @@ void nw_title_menu_fixup(struct NUGCUTSCENE_s *def)
             }
         }
     }
+#ifdef __SWITCH__
+    return; /* the logos are skipped to the PS2's own title: no NuWorld mark */
+#endif
     struct NUHGOBJ_s *obj = mark_model();
     struct nuanimdata2_s *motion = mark_motion_of(t->char_anim, flight);
     struct nuanimdata2_s *anim = NULL;

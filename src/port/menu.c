@@ -243,6 +243,8 @@ const char *nw_menu_desktop(void)
     return "MACOS";
 #elif defined(SDL_PLATFORM_ANDROID)
     return "ANDROID";
+#elif defined(__SWITCH__)
+    return "SWITCH";
 #elif defined(SDL_PLATFORM_LINUX)
     return "LINUX";
 #else

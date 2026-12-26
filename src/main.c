@@ -79,6 +79,12 @@
 #else
 #define NW_BOOT_DESKTOP true
 #endif
+/* L3 and R3 together stand in for F1. */
+#ifdef __SWITCH__
+#define NW_BOOT_STICKS true
+#else
+#define NW_BOOT_STICKS (!NW_BOOT_DESKTOP)
+#endif
 
 static const char *nw_log_arg, *nw_log_file_arg;
 static bool nw_log_opened;
@@ -1368,6 +1374,9 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     SDL_GetCurrentTime(&started);
     /* Not for routes and recordings, which test runs use. */
     bool presence = !nw_pad_script && !nw_run_level;
+#ifdef __SWITCH__
+    presence = false; /* no Discord, no update check and no downloads */
+#endif
     NwSettings settings;
     nw_settings_defaults(&settings);
     nw_boot_settings(data_dir, &settings, false);
@@ -1540,7 +1549,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         if (rest.ended) {
             break;
         }
-        if (nw_input_knocked() && !NW_BOOT_DESKTOP) {
+        if (nw_input_knocked() && NW_BOOT_STICKS) {
             nw_debug_show(!nw_debug_open());
         }
         nw_input_poll(!nw_debug_wants_keyboard(), nw_debug_open());
@@ -2161,7 +2170,7 @@ int main(int argc, char *argv[])
           dump)) {
         char *root = nw_data_root(data_dir);
         bool ask = setup || !root || !nw_extract_has_disc(root);
-        if (ask && root && !NW_BOOT_DESKTOP && !nw_log_file_arg) {
+        if (ask && root && NW_BOOT_STICKS && !nw_log_file_arg) { /* the setup of a console or phone has no stderr */
             nw_log_opened = nw_log_open(root);
         }
         SDL_free(root);

@@ -139,6 +139,8 @@ const char *nw_log_thread_name(void)
             WideCharToMultiByte(CP_UTF8, 0, wide, -1, name, sizeof(name), NULL, NULL);
             LocalFree(wide);
         }
+#elif defined(__SWITCH__)
+        /* libnx keeps no names. */
 #else
         pthread_getname_np(pthread_self(), name, sizeof(name));
 #endif

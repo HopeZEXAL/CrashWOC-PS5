@@ -224,14 +224,23 @@ static void nw_wizard_folder(NwWizard *w)
         w->scanned = now ? now : 1;
     }
 
+#ifdef __SWITCH__
+    nw_wizard_heading("Disc image");
+    ImGui::TextWrapped("Copy the disc image into this folder on the SD card, then pick it below.");
+#else
     nw_wizard_heading("Import folder");
     ImGui::TextWrapped("Or copy it into this folder and pick it below (Steam Deck: use Desktop Mode).");
+#endif
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
     ImGui::TextWrapped("%s", w->import_dir);
     ImGui::PopStyleColor();
+#ifndef __SWITCH__
     if (ImGui::Button("Open folder")) {
         nw_wizard_open_folder(w->import_dir);
     }
+#else
+    (void)nw_wizard_open_folder;
+#endif
 
     const ImGuiTableFlags table = ImGuiTableFlags_BordersOuter | ImGuiTableFlags_RowBg | ImGuiTableFlags_PadOuterX;
     if (ImGui::BeginTable("images", 2, table)) {
@@ -294,6 +303,9 @@ static NwWizardResult nw_wizard_pick(NwWizard *w)
         nw_wizard_wrapped(nw_wizard_warn, w->notice);
     }
 
+#ifdef __SWITCH__
+    nw_wizard_folder(w);
+#else
     nw_wizard_heading("Disc image");
     ImGui::BeginDisabled(!w->dialog_event);
     if (ImGui::Button("Choose file...")) {
@@ -308,6 +320,7 @@ static NwWizardResult nw_wizard_pick(NwWizard *w)
 
         nw_wizard_folder(w);
     }
+#endif
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -402,6 +415,9 @@ static NwWizardResult nw_wizard_welcome(void)
     ImGui::Bullet();
     ImGui::TextWrapped("Video, audio, controls and gameplay are in the pause menu under Options.");
     ImGui::Bullet();
+#ifdef __SWITCH__
+    ImGui::TextWrapped("Both sticks pressed in open N. Hanced Movement, saves and more.");
+#else
     ImGui::TextWrapped("F1 opens N. Hanced Movement, saves and help.");
 
     nw_wizard_heading("Support");
@@ -413,6 +429,7 @@ static NwWizardResult nw_wizard_welcome(void)
     if (ImGui::Button("Discord")) {
         SDL_OpenURL(NW_WIZARD_DISCORD_URL);
     }
+#endif
 
     ImGui::Spacing();
     static const char *const start[] = { "Start game" };

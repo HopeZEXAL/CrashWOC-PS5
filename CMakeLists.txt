@@ -12,6 +12,9 @@ if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
   message(WARNING "${PROJECT_NAME} is built and tested with Clang (clang on Linux and macOS, CLANG64 on Windows).")
 endif()
 
+if(NINTENDO_SWITCH)
+  set(CMAKE_DL_LIBS "")
+endif()
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS ON)
@@ -42,7 +45,18 @@ if(CMAKE_C_SIMULATE_ID STREQUAL "MSVC")
   find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 endif()
 
-if(NUWORLD_SYSTEM_SDL3)
+if(NINTENDO_SWITCH)
+  include(FetchContent)
+  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+  set(SDL_STATIC ON CACHE BOOL "" FORCE)
+  set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(SDL3
+    GIT_REPOSITORY https://github.com/devkitPro/SDL.git
+    GIT_TAG c329016c0e338ab4397ad930f83330c9fe058348 # switch-sdl-3.4
+    PATCH_COMMAND git checkout -q -- . COMMAND git apply ${CMAKE_CURRENT_SOURCE_DIR}/switch/cmake/sdl3-switch.patch
+    SYSTEM)
+  FetchContent_MakeAvailable(SDL3)
+elseif(NUWORLD_SYSTEM_SDL3)
   find_package(SDL3 REQUIRED CONFIG)
 elseif(NW_MSVC_ABI)
   include(FetchContent)
@@ -101,6 +115,10 @@ add_library(nuworld_imgui STATIC
 target_include_directories(nuworld_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
 target_compile_definitions(nuworld_imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 target_compile_options(nuworld_imgui PRIVATE -fno-exceptions -fno-rtti)
+if(NINTENDO_SWITCH)
+  target_include_directories(nuworld_imgui PRIVATE switch/compat)
+  target_compile_definitions(nuworld_imgui PRIVATE IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
+endif()
 target_link_libraries(nuworld_imgui PUBLIC SDL3::SDL3 ${CMAKE_DL_LIBS} $<$<PLATFORM_ID:Android>:GLESv3>)
 
 # build/gen/<name>.c defines <name>[] and <name>_size.
@@ -137,7 +155,7 @@ endfunction()
 set(nw_app_sources
   src/main.c
   src/platform/audio.c
-  src/platform/crash.c
+  $<IF:$<BOOL:${NINTENDO_SWITCH}>,switch/src/crash.c,src/platform/crash.c>
   src/platform/display.c
   src/platform/droptarget.c
   src/platform/gpu.c
@@ -171,6 +189,8 @@ if(WIN32)
   # No console window; --console opens one (src/platform/log.c).
   set_target_properties(crashwoc-nuworld PROPERTIES WIN32_EXECUTABLE ON)
   target_link_libraries(crashwoc-nuworld PRIVATE ole32 shell32)
+elseif(NINTENDO_SWITCH)
+  include(switch/switch.cmake)
 elseif(NOT APPLE AND NOT ANDROID)
   nw_embed(crashwoc-nuworld nw_icon_png ${CMAKE_CURRENT_SOURCE_DIR}/assets/branding/nuworld-icon-256.png)
 endif()
@@ -265,7 +285,7 @@ add_library(nuworld_frontend STATIC
   src/frontend/import.c
   src/frontend/presence.c
   src/frontend/settings.c
-  src/platform/discord.c
+  $<$<NOT:$<BOOL:${NINTENDO_SWITCH}>>:src/platform/discord.c>
   src/platform/prompts.c)
 target_include_directories(nuworld_frontend PUBLIC src)
 target_compile_options(nuworld_frontend PRIVATE -Wall -Wextra)
@@ -337,7 +357,7 @@ target_include_directories(nuworld_updater PUBLIC src)
 target_compile_options(nuworld_updater PRIVATE -Wall -Wextra)
 target_link_libraries(nuworld_updater PUBLIC nuworld_updater_deps nuworld_port nuworld_save nuworld_vfs)
 
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT NINTENDO_SWITCH)
   add_executable(nuworld-updater src/updater/main.cpp src/frontend/ui.cpp src/gfx/gl.c)
   set_target_properties(nuworld-updater PROPERTIES OUTPUT_NAME NuWorldUpdater)
   target_include_directories(nuworld-updater PRIVATE src)

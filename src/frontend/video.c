@@ -30,7 +30,7 @@ static bool nw_video_near(NwResolution a, NwResolution b)
 
 static NwWindowMode nw_video_mode(const NwSettings *s)
 {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) || defined(__SWITCH__)
     (void)s;
     return NW_WINDOW_BORDERLESS;
 #else
@@ -70,6 +70,10 @@ static void nw_video_wide(const NwSettings *s, float shape)
 
 static void nw_video_autosize(float aspect)
 {
+#ifdef __SWITCH__
+    (void)aspect;
+    return; /* SDL keeps the window at 1280x720 or, docked, 1920x1080 */
+#endif
     SDL_Window *window = nw_video.platform->window;
     int h = NW_VIDEO_AUTO_H, w = (int)((float)h * aspect + 0.5f);
     SDL_Rect usable;
@@ -86,6 +90,10 @@ static void nw_video_autosize(float aspect)
 
 static void nw_video_set(const NwSettings *s)
 {
+#ifdef __SWITCH__
+    (void)s;
+    return;
+#endif
     const NwWindowMode mode = nw_video_mode(s);
     if (mode == NW_WINDOW_WINDOWED && s->resolution.w > 0) {
         nw_video.asked = s->resolution;
@@ -160,7 +168,7 @@ static void nw_video_gpus(const char *gpu)
 #ifdef _WIN32
     nw_video.facts.can_pick_card = true;
 #endif
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) || defined(__SWITCH__)
     nw_video.facts.android = true;
 #endif
     for (int i = 0; i < nw_video.facts.cards; i++) {

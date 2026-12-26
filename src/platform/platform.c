@@ -88,7 +88,8 @@ static void nw_platform_gl_output(void)
     }
 }
 
-#if !defined(SDL_PLATFORM_WINDOWS) && !defined(SDL_PLATFORM_MACOS) && !defined(SDL_PLATFORM_ANDROID)
+#if !defined(SDL_PLATFORM_WINDOWS) && !defined(SDL_PLATFORM_MACOS) && !defined(SDL_PLATFORM_ANDROID) && \
+    !defined(__SWITCH__)
 #define NW_PLATFORM_ICON
 extern const unsigned char nw_icon_png[];
 extern const size_t nw_icon_png_size;
@@ -122,6 +123,14 @@ bool nw_platform_init(NwPlatform *p, const char *title, int width, int height)
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, nw_platform_debug ? SDL_GL_CONTEXT_DEBUG_FLAG : 0);
 
+#ifdef __SWITCH__
+    /* SDL follows the dock from here on, but takes the first size as it comes. */
+    const SDL_DisplayMode *screen = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+    if (screen) {
+        width = screen->w;
+        height = screen->h;
+    }
+#endif
     p->window = SDL_CreateWindow(title, width, height,
                                  SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                                      NW_PLATFORM_FULLSCREEN);

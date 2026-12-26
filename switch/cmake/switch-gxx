@@ -1,0 +1,5 @@
+#!/bin/sh
+D=${DEVKITPRO:?set DEVKITPRO to the devkitPro folder}
+exec "$D/devkitA64/bin/aarch64-none-elf-g++" -mcpu=cortex-a57+crypto -mtp=soft -ftls-model=local-exec \
+  -isystem "$D/portlibs/switch/include" -isystem "$D/libnx/include" \
+  -fPIE -ffunction-sections -fdata-sections -fno-omit-frame-pointer -D__SWITCH__ -D_GNU_SOURCE "$@"

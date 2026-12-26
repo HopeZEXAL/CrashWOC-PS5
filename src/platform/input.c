@@ -386,6 +386,9 @@ bool nw_input_knocked(void)
 /* Restarted if the debug UI stopped it; opening hides the letter table if the keyboard was used last. */
 static void nw_input_text(bool wanted)
 {
+#ifdef __SWITCH__
+    wanted = false; /* SDL's text input stops the pad there: names come from the PS2's letter table */
+#endif
     SDL_Window *window = wanted ? SDL_GetKeyboardFocus() : NULL;
     if (wanted && !nw_input_naming) { /* opening: the device used last decides, then each use */
         nw_nameentry_set_keyboard(nw_input_keys_used || nw_touch_shown() || !nw_input_pad);
@@ -490,6 +493,9 @@ static NwPromptStyle nw_input_style_of(NwPromptStyle style, bool keyboard, bool 
         d.vendor = SDL_GetGamepadVendor(nw_input_pad);
         d.product = SDL_GetGamepadProduct(nw_input_pad);
     }
+#ifdef __SWITCH__
+    d.type = SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO; /* SDL names no type there; the letters are Nintendo's */
+#endif
     return nw_prompts_style(style, &d);
 }
 
@@ -583,7 +589,11 @@ void nw_input_poll(bool keyboard, bool covered)
     }
     nw_touch_cover(covered || (nw_input_naming && nw_input_screen_keys));
     nw_input_keyboard_on = keyboard;
+#ifdef __SWITCH__
+    const bool idle = nw_input_listening || nw_input_silence() || covered; /* the open menu has the pad */
+#else
     const bool idle = nw_input_listening || nw_input_silence();
+#endif
     if (nw_input_pad && !idle) {
         nw_input_gamepad(nw_input_pad, &nw_input_controls, &in);
         if (in.buttons || in.l2 || in.r2 || nw_input_stick_used(in.lx) || nw_input_stick_used(in.ly) ||
