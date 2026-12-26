@@ -323,21 +323,6 @@ static int nw_frame_count;         /* NuPs2FrameCount */
 static unsigned int nw_swap_time;  /* NuPs2SwapTime */
 static int nw_iop_initialised;
 
-/* What the game's thread did from one swap to the next, waits left out, in H-lines. The game asks its timer bars whether
- * a frame of one step would keep up, and then drops the steps it owes; they end before the swap, whose work is the
- * port's own and too much to leave out on a slow host: the game would run slow instead of skipping frames. */
-static int nw_busy_lines;
-
-static void nw_busy_measure(void)
-{
-    static uint64_t last, last_waited;
-    uint64_t now = nw_game_time_ns(), waited = nw_game_waited();
-    uint64_t took = now - last, idle = waited - last_waited;
-    nw_busy_lines = (int)SDL_min((took > idle ? took - idle : 0) / nw_hz_line_ns(), 0xFFFF);
-    last = now;
-    last_waited = waited;
-}
-
 /* Timer bars: per slot, the H-lines between tbslotBegin and tbslotEnd, double-buffered. */
 typedef struct TbSet {
     int values[16][2];
@@ -349,6 +334,34 @@ typedef struct TbSet {
 } TbSet;
 
 static TbSet *nw_tb_main_set;
+
+/* What the game's thread did from one swap to the next, waits left out, in H-lines. The game asks its timer bars whether
+ * a frame of one step would keep up, and then drops the steps it owes; they end before the swap, whose work is the
+ * port's own and too much to leave out on a slow host: the game would run slow instead of skipping frames. */
+static int nw_busy_lines;
+static SDL_AtomicInt nw_busy_frames, nw_busy_us, nw_steps_us, nw_scene_us;
+
+static void nw_busy_measure(void)
+{
+    static uint64_t last, last_waited;
+    uint64_t now = nw_game_time_ns(), waited = nw_game_waited();
+    uint64_t took = now - last, idle = waited - last_waited;
+    nw_busy_lines = (int)SDL_min((took > idle ? took - idle : 0) / nw_hz_line_ns(), 0xFFFF);
+    if (last) {
+        SDL_AddAtomicInt(&nw_busy_frames, 1);
+        SDL_AddAtomicInt(&nw_busy_us, (int)((took > idle ? took - idle : 0) / 1000));
+    }
+    last = now;
+    last_waited = waited;
+}
+
+int nw_ps2video_busy(int *busy_us, int *steps_us, int *scene_us)
+{
+    *busy_us = SDL_SetAtomicInt(&nw_busy_us, 0);
+    *steps_us = SDL_SetAtomicInt(&nw_steps_us, 0);
+    *scene_us = SDL_SetAtomicInt(&nw_scene_us, 0);
+    return SDL_SetAtomicInt(&nw_busy_frames, 0);
+}
 
 /* The colours only matter to tbRender, which draws through the renderer (M3). */
 static TbSet *nw_tbset_alloc(int *colours)
@@ -416,6 +429,9 @@ int tbslotEndFn(void *tbset, int slot)
         elapsed += 0xFFFF;
     }
     set->values[slot][1 - set->current[slot]] += (int)elapsed;
+    if (set != nw_tb_main_set && (slot == 1 || slot == 9)) { /* main's own bars: its steps, and drawing the scene */
+        SDL_AddAtomicInt(slot == 1 ? &nw_steps_us : &nw_scene_us, (int)(elapsed * nw_hz_line_ns() / 1000));
+    }
     return set->values[slot][1 - set->current[slot]];
 }
 

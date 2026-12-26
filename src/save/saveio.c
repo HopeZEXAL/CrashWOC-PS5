@@ -98,6 +98,9 @@ bool nw_saveio_replace(const char *from, const char *to)
     if (rename(from, to) != 0) {
         return SDL_SetError("%s: cannot replace save: %s", to, strerror(errno));
     }
+#ifdef __vita__
+    return true; /* its folders cannot be opened to synchronize; the file was, before the rename */
+#else
     char *parent = SDL_strdup(to);
     if (!parent) {
         return false;
@@ -118,6 +121,7 @@ bool nw_saveio_replace(const char *from, const char *to)
     }
     SDL_free(parent);
     return ok;
+#endif
 #endif
 }
 

@@ -28,6 +28,7 @@
 #include "port/game.h"
 #include "port/hz.h"
 #include "port/level.h"
+#include "port/ps2video.h"
 #include "port/rev.h"
 #include "port/saves.h"
 #include "port/stub.h"
@@ -363,6 +364,12 @@ static void nw_vt_measure(bool drawn)
             nw_log_info(NW_LOG_GFX, "  of a frame's drawing: meshes %.1f ms, characters %.1f, particles %.1f, loose triangles %.1f",
                         (double)parts[NV_TIME_MESHES] / each, (double)parts[NV_TIME_SKINS] / each,
                         (double)parts[NV_TIME_PARTICLES] / each, (double)parts[NV_TIME_VERTS] / each);
+        }
+        int busy = 0, steps = 0, scene = 0;
+        const int games = nw_ps2video_busy(&busy, &steps, &scene);
+        if (games) {
+            nw_log_info(NW_LOG_GAME, "  the game made %d frames: %.1f ms each, %.1f its steps and %.1f its scene", games,
+                        busy / 1000.0 / games, steps / 1000.0 / games, scene / 1000.0 / games);
         }
         slowest = drawn_since = 0;
         SDL_zeroa(parts);
