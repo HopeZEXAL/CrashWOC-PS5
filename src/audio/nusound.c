@@ -19,7 +19,11 @@
 #define NW_IRX_DT 256     /* AdpcmSetParam's dt[] */
 #define NW_IRX_REPORTED 4 /* streams in the reply */
 #define NW_IRX_NO_REQUEST 0xffff
-#define NW_IRX_RUN_US 2000    /* the sound thread's longest hold of the lock, in sound */
+#ifdef __vita__
+#define NW_IRX_RUN_US 1000    /* the sound thread's longest hold of the lock, in sound */
+#else
+#define NW_IRX_RUN_US 2000
+#endif
 #define NW_IRX_TICK_US 16666 /* the stream thread's hard timer */
 #define NW_IRX_UPLOAD_PASSES 16 /* an instant upload's passes per call; it takes up to 5, a stuck one ends there */
 #define NW_IOP_HZ 36864000u
@@ -1297,7 +1301,7 @@ static void nw_iop_catch_up(void)
 
 static struct {
     SDL_Mutex *lock; /* the module and the SPU; NULL: they run on the calling thread */
-    SDL_AtomicInt us, behind;
+    SDL_AtomicInt us, behind, waited;
 } nw_irx_thread;
 
 static int SDLCALL nw_irx_run(void *user)
@@ -1338,6 +1342,11 @@ bool nw_nusound_start_thread(void)
         SDL_DetachThread(t);
     }
     return true;
+}
+
+int nw_nusound_waited_us(void)
+{
+    return SDL_SetAtomicInt(&nw_irx_thread.waited, 0);
 }
 
 int nw_nusound_thread_us(int *behind)
@@ -1504,9 +1513,12 @@ static void AdpcmSetParam(const uint16_t *jdata, size_t words)
 
 void nw_nusound_rpc(unsigned fno, const void *send, size_t ssize, void *recv, size_t rsize)
 {
-    SDL_LockMutex(nw_irx_thread.lock); /* NULL is no lock */
     if (!nw_irx_thread.lock) {
         nw_iop_catch_up();
+    } else if (!SDL_TryLockMutex(nw_irx_thread.lock)) {
+        const uint64_t start = SDL_GetTicksNS();
+        SDL_LockMutex(nw_irx_thread.lock);
+        SDL_AddAtomicInt(&nw_irx_thread.waited, (int)((SDL_GetTicksNS() - start) / 1000));
     }
     if (fno == 0 && send) {
         AdpcmSetParam(send, ssize / sizeof(uint16_t));

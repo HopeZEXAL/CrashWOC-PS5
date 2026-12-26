@@ -235,6 +235,8 @@ NwRecord *nw_rndr_record(NwCmdOp op, struct numtl_s *mtl, const void *mpg, int m
     return r;
 }
 
+uint32_t nw_rndr_mtls_used;
+
 void nw_rndr_push(struct rndrstream_s *stream, NwRecord *r)
 {
     r->next = NULL;
@@ -242,6 +244,7 @@ void nw_rndr_push(struct rndrstream_s *stream, NwRecord *r)
         ((NwRecord *)stream->t_ptr.voidptr)->next = r;
     } else {
         stream->t_base.voidptr = r;
+        nw_rndr_mtls_used += stream < rndrstream_pool || stream >= rndrstream_pool + NW_STREAMS; /* a material's own */
     }
     stream->t_ptr.voidptr = r;
 }
@@ -359,6 +362,7 @@ unsigned nw_rndr_raw_streams(void)
 static void nw_rndr_emit(struct rndrstream_s *stream)
 {
     for (NwRecord *r = stream->t_base.voidptr; r; r = r->next) {
+        __builtin_prefetch(r->next);
         NwViewSnap *v = (NwViewSnap *)r->view;
         NwCmd *c = nw_packet_cmd(nw_packet_building());
         if (v->frame != nw_frame + 1) {

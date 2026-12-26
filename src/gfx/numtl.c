@@ -44,9 +44,18 @@ const NwStateBlock *nw_rndr_state(const struct numtl_s *mtl)
 
 void NuMtlBuildRenderList(void)
 {
-    for (struct numtl_s *mtl = NuMtlIterate(1); mtl; mtl = mtl->snext) {
+    /* Of a level's hundreds of materials a scene uses some, and the reset of an unused one's stream changes nothing. */
+    uint32_t left = nw_rndr_mtls_used;
+    for (struct numtl_s *mtl = left ? NuMtlIterate(1) : NULL; mtl && left; mtl = mtl->snext) {
+        __builtin_prefetch(&mtl->snext->rs);
+        __builtin_prefetch(&mtl->snext->snext);
+        if (!mtl->rs.t_base.voidptr) {
+            continue;
+        }
         nw_rndr_splice(rndrstream_mtl_sort, &mtl->rs);
         NuRndrStreamResetStream(&mtl->rs, 1);
         mtl->rs.mtl = mtl;
+        left--;
     }
+    nw_rndr_mtls_used = 0;
 }

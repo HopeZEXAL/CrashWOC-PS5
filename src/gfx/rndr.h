@@ -58,6 +58,8 @@ typedef struct NwRecord {
 
 /* Latches the VU 0x0C block by attr & 0x43 as retail: 1 the RT lights, 2 the specular UV matrix, 0x40 the fx matrix. */
 NwCmd *nw_rndr_cmd(struct rndrstream_s *stream, NwCmdOp op);
+/* The materials whose stream got its first record since NuMtlBuildRenderList. */
+extern uint32_t nw_rndr_mtls_used;
 /* The same as a VERTS record of n vertices, three a triangle, which the caller writes at *v. */
 NwCmd *nw_rndr_verts(struct rndrstream_s *stream, NwVertsMode mode, uint32_t n, NwVuSpriteVertex **v);
 NwCmd *nw_rndr_particles(struct rndrstream_s *stream, uint32_t n, NwPtlList **list, NwPtl **ptls);
