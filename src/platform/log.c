@@ -34,6 +34,13 @@
 #endif
 
 #define NW_LOG_RING (256 * 1024)
+#ifndef NW_LOG_THREAD
+#ifdef __SWITCH__
+#define NW_LOG_THREAD 1
+#else
+#define NW_LOG_THREAD 0
+#endif
+#endif
 #define NW_LOG_CATEGORIES (NW_LOG_CATEGORY_END - NW_LOG_APP)
 
 static const char *const nw_log_names[] = { "app",  "game",  "decomp", "gfx", "gl",   "audio",
@@ -284,6 +291,78 @@ size_t nw_log_recent(char *out, size_t size)
     return take - skip;
 }
 
+#if NW_LOG_THREAD
+/* An SD card can take a tenth of a second over one line, so a thread of its own waits for it. */
+static struct {
+    SDL_Mutex *lock;
+    SDL_Condition *more;
+    SDL_Thread *thread;
+    char text[32 * 1024];
+    size_t n;
+    bool stop;
+} nw_log_out;
+
+static int SDLCALL nw_log_out_run(void *data)
+{
+    static char text[sizeof(nw_log_out.text)];
+    SDL_IOStream *file = data;
+    SDL_LockMutex(nw_log_out.lock);
+    while (nw_log_out.n || !nw_log_out.stop) {
+        if (!nw_log_out.n) {
+            SDL_WaitCondition(nw_log_out.more, nw_log_out.lock);
+            continue;
+        }
+        size_t n = nw_log_out.n;
+        SDL_memcpy(text, nw_log_out.text, n);
+        nw_log_out.n = 0;
+        SDL_UnlockMutex(nw_log_out.lock);
+        SDL_WriteIO(file, text, n);
+        SDL_FlushIO(file);
+        SDL_LockMutex(nw_log_out.lock);
+    }
+    SDL_UnlockMutex(nw_log_out.lock);
+    return 0;
+}
+
+static void nw_log_out_start(SDL_IOStream *file)
+{
+    nw_log_out.lock = SDL_CreateMutex();
+    nw_log_out.more = SDL_CreateCondition();
+    if (nw_log_out.lock && nw_log_out.more) {
+        nw_log_out.thread = SDL_CreateThread(nw_log_out_run, "nw_log", file);
+    }
+}
+
+/* False when the line has to be written here: no thread, or it is far behind. */
+static bool nw_log_out_add(const char *line, size_t n)
+{
+    if (!nw_log_out.thread) {
+        return false;
+    }
+    SDL_LockMutex(nw_log_out.lock);
+    bool fits = !nw_log_out.stop && n <= sizeof(nw_log_out.text) - nw_log_out.n;
+    if (fits) {
+        SDL_memcpy(nw_log_out.text + nw_log_out.n, line, n);
+        nw_log_out.n += n;
+        SDL_SignalCondition(nw_log_out.more);
+    }
+    SDL_UnlockMutex(nw_log_out.lock);
+    return fits;
+}
+
+static void nw_log_out_stop(void)
+{
+    if (nw_log_out.thread) {
+        SDL_LockMutex(nw_log_out.lock);
+        nw_log_out.stop = true;
+        SDL_SignalCondition(nw_log_out.more);
+        SDL_UnlockMutex(nw_log_out.lock);
+        SDL_WaitThread(nw_log_out.thread, NULL);
+        nw_log_out.thread = NULL;
+    }
+}
+#endif
+
 static void SDLCALL nw_log_output(void *user, int category, SDL_LogPriority priority, const char *message)
 {
     const char *prefix = priority >= SDL_LOG_PRIORITY_CRITICAL ? "CRITICAL: "
@@ -316,6 +395,12 @@ static void SDLCALL nw_log_output(void *user, int category, SDL_LogPriority prio
             fputs(line, stderr);
             fflush(stderr);
         }
+#if NW_LOG_THREAD
+        if (nw_log_out_add(line, (size_t)n)) {
+            SDL_free(redacted);
+            return;
+        }
+#endif
         SDL_LockSpinlock(&nw_log.lock);
         if (nw_log.file) {
             SDL_WriteIO(nw_log.file, line, (size_t)n);
@@ -493,6 +578,9 @@ static bool nw_log_start(SDL_IOStream *file)
     }
 #endif
     nw_crash_sink(raw, !nw_log.stdio);
+#if NW_LOG_THREAD
+    nw_log_out_start(file);
+#endif
     return true;
 }
 
@@ -541,6 +629,9 @@ void nw_log_close(int code)
     nw_log_drain_stdio();
 #endif
     nw_log_info(NW_LOG_APP, "exit code %d", code);
+#if NW_LOG_THREAD
+    nw_log_out_stop();
+#endif
     SDL_LockSpinlock(&nw_log.lock);
     SDL_IOStream *file = nw_log.file;
     nw_log.file = NULL;

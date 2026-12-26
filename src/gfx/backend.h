@@ -12,7 +12,7 @@
 #elif defined(__ANDROID__)
 #define NW_BACKEND_SCALE_AUTO 3
 #elif defined(__SWITCH__)
-#define NW_BACKEND_SCALE_AUTO 2 /* 1708x896; 3 is more pixels than a docked Switch fills in time */
+#define NW_BACKEND_SCALE_AUTO 2 /* 1708x896, docked; NwAutoscale takes less while the GPU is slower */
 #else
 #define NW_BACKEND_SCALE_AUTO NW_BACKEND_SCALE_MAX
 #endif
@@ -34,6 +34,8 @@ bool nw_backend_restore(void);
 void nw_backend_set_options(const NwRenderOptions *o);
 int nw_backend_scale(void);
 int nw_backend_msaa(void);
+/* Means since the last call: the GPU's time for the scene (0: unknown), the CPU's to describe it; the scale now. */
+void nw_backend_times(double *gpu_ms, double *build_ms, double *scale);
 /* now >= 0 (clock edges) blends the newest packet from the one before; NULL before the first packet. */
 const NwPacket *nw_backend_frame(int width, int height, double now);
 /* The back buffer at the scale, without the overlay; false with SDL's error. */

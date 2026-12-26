@@ -4,7 +4,7 @@ set_target_properties(crashwoc-nuworld PROPERTIES OUTPUT_NAME CrashWOC-Switch SU
 target_link_options(crashwoc-nuworld PRIVATE -Wl,--wrap=rename -Wl,-Map,CrashWOC-Switch.map)
 
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
-set(NW_SWITCH_VERSION "0.1.2" CACHE STRING "The version the homebrew menu shows")
+set(NW_SWITCH_VERSION "0.1.3" CACHE STRING "The version the homebrew menu shows")
 set(nw_nro ${CMAKE_CURRENT_BINARY_DIR}/CrashWOC-Switch.nro)
 add_custom_command(OUTPUT ${nw_nro}
   COMMAND ${DEVKITPRO}/tools/bin/nacptool --create "Crash Bandicoot: The Wrath of Cortex" "HopeZEXAL"

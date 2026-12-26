@@ -11,6 +11,7 @@
 #include <switch.h>
 
 #include "audio/nusound.h"
+#include "gfx/backend.h"
 #include "platform/discord.h"
 #include "platform/log.h"
 #include "port/game.h"
@@ -93,11 +94,12 @@ void nw_switch_boost(bool on)
 void nw_switch_measure(uint64_t start, uint64_t drawn, uint32_t seq, uint32_t cmds, int width, int height)
 {
     static uint64_t since, last, draw, swap, slowest, edges, total_cmds;
-    static unsigned frames, fresh;
+    static unsigned frames, fresh, late;
     static uint32_t seen;
     uint64_t now = SDL_GetTicksNS();
     if (last) {
         slowest = SDL_max(slowest, now - last);
+        late += now - last > 25 * SDL_NS_PER_MS;
     }
     last = now;
     frames++;
@@ -117,14 +119,16 @@ void nw_switch_measure(uint64_t start, uint64_t drawn, uint32_t seq, uint32_t cm
     int busy, steps, scene;
     const int games = nw_ps2video_busy(&busy, &steps, &scene);
     const double g = games ? games : 1;
-    nw_log_info(NW_LOG_GFX, "%dx%d: %.1f fps (%.1f new), slowest %.0f ms; drawing %.1f ms, waiting for the GPU or screen %.1f, "
-                "%.0f commands", width, height, n / secs, fresh / secs, (double)slowest / 1e6, (double)draw / n / 1e6,
-                (double)swap / n / 1e6, (double)total_cmds / n);
+    double gpu, build, scale;
+    nw_backend_times(&gpu, &build, &scale);
+    nw_log_info(NW_LOG_GFX, "%dx%d at %.2fx: %.1f fps (%.1f new), slowest %.0f ms, %u over 25 ms; GPU %.1f ms, CPU %.1f, "
+                "both and the screen %.1f, %.0f commands", width, height, scale, n / secs, fresh / secs,
+                (double)slowest / 1e6, late, gpu, build, (double)(draw + swap) / n / 1e6, (double)total_cmds / n);
     nw_log_info(NW_LOG_GAME, "clock %.1f Hz, %.1f game frames a second: %.1f ms each, %.1f steps, %.1f scene; sound %.0f ms a "
                 "second", (double)(nw_game_edges() - edges) / secs, games / secs, busy / g / 1e3, steps / g / 1e3,
                 scene / g / 1e3, nw_nusound_thread_us(NULL) / 1e3 / secs);
     since = 0;
-    frames = fresh = 0;
+    frames = fresh = late = 0;
     draw = swap = slowest = total_cmds = 0;
 }
 

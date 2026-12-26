@@ -24,6 +24,25 @@ static float as_float(uint32_t u)
     return f;
 }
 
+#ifndef NEAR
+#define NEAR 0 /* how far a channel may be from the shader's own filter, in 1/255 */
+#endif
+
+static unsigned worst, off, total;
+
+static bool differ(const uint8_t *a, const uint8_t *b, size_t n)
+{
+    bool bad = false;
+    for (size_t i = 0; i < n; i++) {
+        unsigned d = (unsigned)SDL_abs(a[i] - b[i]);
+        worst = SDL_max(worst, d);
+        off += d > NEAR;
+        total++;
+        bad |= d > NEAR;
+    }
+    return bad;
+}
+
 static void clear(void)
 {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -175,7 +194,7 @@ int main(void)
                         nw_vu_shortcuts(true);
                         material.alphas = ai & 2 ? span : NULL;
                         draw(NW_VU_TRICU, &object, &material, vao[1], image, actual, actual_z);
-                        if (memcmp(reference, actual, sizeof(actual)) ||
+                        if (differ(reference, actual, sizeof(actual)) ||
                             memcmp(reference_z, actual_z, sizeof(actual_z))) {
                             fprintf(stderr, "particle-gl shortcuts: texture %u filter %d test %u fail %u alpha %u\n",
                                     kind, filter, test, fail, alphas[ai]);
@@ -183,7 +202,7 @@ int main(void)
                         }
                         draw(nw_vu_particle_program(&texture, &material.state), &object, &material, vao[0], image,
                              actual, actual_z);
-                        if (memcmp(reference, actual, sizeof(actual)) || memcmp(reference_z, actual_z, sizeof(actual_z))) {
+                        if (differ(reference, actual, sizeof(actual)) || memcmp(reference_z, actual_z, sizeof(actual_z))) {
                             fprintf(stderr, "particle-gl mismatch: texture %u filter %d test %u fail %u alpha %u\n",
                                     kind, filter, test, fail, alphas[ai]);
                             return 1;
@@ -196,6 +215,7 @@ int main(void)
         nw_vu_texture_free(&texture);
         nw_vu_texture_free(&own);
     }
+    printf("worst channel %u, %u of %u beyond %d\n", worst, off, total, NEAR);
     printf("particle-gl: %u exact colour, framebuffer-alpha and depth comparisons passed\n", cases);
     glDeleteBuffers(2, vbo); glDeleteVertexArrays(2, vao);
     nw_vu_shutdown(); SDL_GL_DestroyContext(context); SDL_DestroyWindow(window); SDL_Quit();

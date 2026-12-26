@@ -226,6 +226,9 @@ static const char nw_vu_fs[] =
     "uniform usampler2D u_tex;\n"
     "uniform usampler2D u_clut;\n"
     "uniform sampler2D u_surf;\n"
+    "#if HWTEX\n"
+    "uniform sampler2D u_hw;\n" /* u_tex's texels / 255, read through the GL sampler of nw_vu_sampler */
+    "#endif\n"
     "uniform sampler2D u_depth;\n" /* a depth CLUT's: the target's Z */
     "uniform usampler2D u_zpal;\n"
     "uniform uvec4 u_zclut;\n"     /* shift, base, far, near */
@@ -316,6 +319,28 @@ static const char nw_vu_fs[] =
     "    return sample_level(uv, min(int(lod + 0.5), u_texlod.y), bilinear);\n"
     "#endif\n"
     "}\n"
+    /* The same by one read of the GPU's filter: it takes MMAG up to LOD 0 and MMIN past it, too. */
+    "#if HWTEX\n"
+    "float gs_lod()\n"
+    "{\n"
+    "    return log2(1.0 / gl_FragCoord.w) * float(1 << u_texlod.z) + float(u_texlod.w) / 16.0;\n"
+    "}\n"
+    "vec4 sample_hw(vec2 uv)\n"
+    "{\n"
+    "#if PROGRAM == PTL\n"
+    "    float lod = 0.0;\n"
+    "#else\n"
+    "    float lod = gs_lod();\n"
+    "    lod = lod <= 0.0 ? 0.0 : min(lod, max(float(u_texlod.y), 0.002));\n"
+    "#endif\n"
+    "    return floor(textureLod(u_hw, uv, lod) * 255.0 + 1.0 / 64.0);\n"
+    "}\n"
+    "vec4 surface_hw(vec2 uv)\n"
+    "{\n"
+    "    vec4 s = textureLod(u_surf, vec2(uv.x, 1.0 - uv.y), gs_lod() <= 0.0 ? 0.0 : 0.01);\n"
+    "    return floor(vec4(s.rgb * 255.0 + 1.0 / 64.0, s.a * 128.0 + 0.5));\n"
+    "}\n"
+    "#endif\n"
     "vec4 filtered(vec2 st)\n"
     "{\n"
     "    return floor(texture(u_surf, vec2(st.x, 1.0 - st.y)) * vec4(255.0, 255.0, 255.0, 128.0) + 0.5);\n"
@@ -374,10 +399,17 @@ static const char nw_vu_fs[] =
     "    vec2 st = v_uv;\n"
     "#endif\n"
     "    if (TEXMODE != 0) {\n"
-    "#if PARTICLE || TEXTURED\n"
+    "#if HWTEX && (PARTICLE || TEXTURED)\n"
+    "        vec4 t = sample_hw(st);\n"
+    "#elif PARTICLE || TEXTURED\n"
     "        vec4 t = floor(sample_gs(st));\n"
     "#else\n"
+    "#if HWTEX\n"
+    "        vec4 t = TEXMODE == 4 ? zclut() : TEXMODE == 5 ? filtered(st) : TEXMODE == 3 ? surface_hw(st)\n"
+    "               : TEXMODE == 2 ? sample_hw(st) : floor(sample_gs(st));\n"
+    "#else\n"
     "        vec4 t = TEXMODE == 4 ? zclut() : TEXMODE == 5 ? filtered(st) : floor(sample_gs(st));\n"
+    "#endif\n"
     "        if (u_zalpha != 0) {\n"
     "            t.a = zclut().a;\n"
     "        }\n"
@@ -673,12 +705,21 @@ static const uint8_t nw_vu_variants[NW_VU_PROGRAMS] = {
     [NW_VU_SKIN] = 1 << NW_VU_TEXTURED | 1 << (NW_VU_TEXTURED | NW_VU_EARLY),
     [NW_VU_TRIXUV] = 1 << (NW_VU_TEXTURED | NW_VU_EARLY),
     [NW_VU_WATER] = 1 << NW_VU_EARLY | 1 << (NW_VU_TEXTURED | NW_VU_EARLY),
+#if NW_GL_FILTER
+    [NW_VU_TRICA] = 1 << NW_VU_TEXTURED | 1 << (NW_VU_TEXTURED | NW_VU_EARLY),
+    [NW_VU_TRICDV] = 1 << NW_VU_TEXTURED | 1 << (NW_VU_TEXTURED | NW_VU_EARLY),
+    [NW_VU_SKINXUV] = 1 << (NW_VU_TEXTURED | NW_VU_EARLY),
+    [NW_VU_WATERUV] = 1 << (NW_VU_TEXTURED | NW_VU_EARLY),
+#endif
 };
 
 /* 0 or -1: unknown */
 static struct {
     GLuint prog, tex, clut;
     int blend, op, src, dst, ztst, mask;
+#if NW_GL_FILTER
+    GLuint hw, sampler, surf_sampler;
+#endif
 } nw_vu_gl;
 static bool nw_vu_quick = true;
 static NwTexFilter nw_vu_filter_mode;
@@ -692,6 +733,10 @@ static bool nw_vu_texels_2d;
 void nw_vu_dirty(void)
 {
     nw_vu_gl.prog = nw_vu_gl.tex = nw_vu_gl.clut = 0;
+#if NW_GL_FILTER
+    nw_vu_gl.hw = nw_vu_gl.sampler = 0;
+    nw_vu_gl.surf_sampler = ~0u;
+#endif
     nw_vu_gl.blend = nw_vu_gl.op = nw_vu_gl.src = nw_vu_gl.dst = nw_vu_gl.ztst = nw_vu_gl.mask = -1;
 }
 
@@ -737,6 +782,41 @@ static void nw_vu_set(NwVuUniform u, const void *v)
     }
 }
 
+#if NW_GL_FILTER
+#define NW_VU_HWTEX "1"
+#define NW_VU_HW_UNIT 9
+static GLuint nw_vu_samplers[2][6][2][2]; /* the filter over a level at LOD 0 and past it, MMIN's mips, CLAMP */
+
+/* TEX1 and CLAMP as the GPU's own sampler. */
+static GLuint nw_vu_sampler(const NwMtlState *s, bool mips)
+{
+    static const GLint min[6] = { GL_NEAREST, GL_LINEAR, GL_NEAREST_MIPMAP_NEAREST, 0x2702, 0x2701,
+                                  GL_LINEAR_MIPMAP_LINEAR };
+    bool u = s->wms == 1, v = s->wmt == 1, mag = s->mmag == 1;
+    int m = mips ? SDL_min(s->mmin, 5) : s->mmin == 1 || s->mmin >= 4;
+    if (mips && nw_vu_filter_mode != NW_FILTER_RETAIL) {
+        mag = nw_vu_filter_mode == NW_FILTER_BILINEAR;
+        m = m < 2 ? mag : (m & 1) + (mag ? 4 : 2);
+    }
+    GLuint *at = &nw_vu_samplers[mag][m][u][v];
+    if (!*at) {
+        glGenSamplers(1, at);
+        glSamplerParameteri(*at, GL_TEXTURE_MAG_FILTER, mag ? GL_LINEAR : GL_NEAREST);
+        glSamplerParameteri(*at, GL_TEXTURE_MIN_FILTER, min[m]);
+        glSamplerParameteri(*at, GL_TEXTURE_WRAP_S, u ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+        glSamplerParameteri(*at, GL_TEXTURE_WRAP_T, v ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+    }
+    return *at;
+}
+
+unsigned int nw_vu_linear_sampler(void)
+{
+    return nw_vu_sampler(&(NwMtlState){ .mmag = 1, .mmin = 1, .wms = 1, .wmt = 1 }, false);
+}
+#else
+#define NW_VU_HWTEX "0"
+#endif
+
 static GLuint nw_vu_shader(GLenum type, NwVuProgram program, int variant, const char *src)
 {
     static const char *const names[NW_VU_PROGRAMS] = { "TRIC",    "TRICU", "TRICA", "TRICDV",  "FACEON",
@@ -752,7 +832,8 @@ static GLuint nw_vu_shader(GLenum type, NwVuProgram program, int variant, const 
     SDL_snprintf(head + n, sizeof(head) - (size_t)n,
                   "#define PROGRAM %d\n#define PARTICLE (PROGRAM == PTL || PROGRAM == PTL_GENERAL)\n"
                   "#define GEMS (PROGRAM == GEM || PROGRAM == SKNGEM)\n"
-                  "#define EARLY %d\n#define TEXTURED %d\n#define PLAIN %d\n",
+                  "#define EARLY %d\n#define TEXTURED %d\n#define PLAIN %d\n"
+                  "#define HWTEX " NW_VU_HWTEX "\n",
                   (int)program, variant & NW_VU_EARLY, variant & NW_VU_TEXTURED, variant & NW_VU_PLAIN);
     const GLchar *parts[2] = { head, src };
     GLuint s = glCreateShader(type);
@@ -809,6 +890,9 @@ static bool nw_vu_link(NwVuProgram program, int variant)
     glUniform1i(glGetUniformLocation(p, "u_depth"), 6);
     glUniform1i(glGetUniformLocation(p, "u_zpal"), 7);
     glUniform1i(glGetUniformLocation(p, "u_dst"), 8);
+#if NW_GL_FILTER
+    glUniform1i(glGetUniformLocation(p, "u_hw"), NW_VU_HW_UNIT);
+#endif
     return true;
 }
 
@@ -920,6 +1004,9 @@ void nw_vu_texels_free(NwVuTexels *t)
 bool nw_vu_init(void)
 {
     GLint most = 0;
+#if NW_GL_FILTER
+    SDL_zeroa(nw_vu_samplers); /* a lost context took them along */
+#endif
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &most);
     if (nw_vu_texel_cap && most > nw_vu_texel_cap) {
         most = nw_vu_texel_cap;
@@ -942,6 +1029,10 @@ bool nw_vu_init(void)
 
 void nw_vu_shutdown(void)
 {
+#if NW_GL_FILTER
+    glDeleteSamplers(SDL_arraysize(nw_vu_samplers) * 24, nw_vu_samplers[0][0][0]);
+    SDL_zeroa(nw_vu_samplers);
+#endif
     for (int i = 0; i < NW_VU_PROGRAMS; i++) {
         for (int k = 0; k < NW_VU_VARIANTS; k++) {
             glDeleteProgram(nw_vu[i][k].prog);
@@ -1105,8 +1196,32 @@ static void nw_vu_blend(const NwMtlBlend *b)
     }
 }
 
-static void nw_vu_bind_tex(const NwVuTexture *t)
+static void nw_vu_bind_tex(const NwVuTexture *t, const NwMtlState *state)
 {
+#if NW_GL_FILTER
+    if (t->surface) {
+        GLuint sampler = t->filtered ? 0 : nw_vu_sampler(state, false);
+        if (nw_vu_gl.surf_sampler != sampler) {
+            nw_vu_gl.surf_sampler = sampler;
+            glBindSampler(2, sampler);
+        }
+    } else if (t->rgba) {
+        GLuint sampler = nw_vu_sampler(state, true);
+        if (nw_vu_gl.sampler != sampler) {
+            nw_vu_gl.sampler = sampler;
+            glBindSampler(NW_VU_HW_UNIT, sampler);
+        }
+        if (nw_vu_gl.hw != t->rgba) {
+            nw_vu_gl.hw = t->rgba;
+            glActiveTexture(GL_TEXTURE0 + NW_VU_HW_UNIT);
+            glBindTexture(GL_TEXTURE_2D, t->rgba);
+            glActiveTexture(GL_TEXTURE0);
+        }
+        return;
+    }
+#else
+    (void)state;
+#endif
     if (t->surface) {
         glActiveTexture(GL_TEXTURE0 + 2);
         glBindTexture(GL_TEXTURE_2D, t->index);
@@ -1200,7 +1315,7 @@ uint32_t nw_vu_use(NwVuProgram program, const NwVuObject *o, const NwVuMaterial 
         glDepthFunc(ztst[nw_vu_gl.ztst]);
     }
     if (textured) {
-        nw_vu_bind_tex(m->tex);
+        nw_vu_bind_tex(m->tex, &m->state);
     }
     return n;
 }
@@ -1290,7 +1405,11 @@ static void nw_vu_texture_rgba(NwVuTexture *tex, const NwTex *t)
         tex->power_of_two &= !(level->width & (level->width - 1)) && !(level->height & (level->height - 1));
     }
     glGenTextures(1, &tex->rgba);
+#if NW_GL_FILTER
+    nw_vu_upload(tex->rgba, GL_RGBA8, GL_RGBA, levels, t->nlevels);
+#else
     nw_vu_upload(tex->rgba, GL_RGBA8UI, GL_RGBA_INTEGER, levels, t->nlevels);
+#endif
     SDL_free(texels);
 }
 
@@ -1323,6 +1442,9 @@ void nw_vu_texture_free(NwVuTexture *tex)
 {
     const GLuint names[3] = { tex->index, tex->clut, tex->rgba };
     glDeleteTextures(3, names);
+#if NW_GL_FILTER
+    nw_vu_gl.hw = 0; /* the name can come back for another texture */
+#endif
     tex->index = tex->clut = tex->rgba = 0;
 }
 

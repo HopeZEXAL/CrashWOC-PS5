@@ -6,6 +6,7 @@
 
 #define NW_GL_DEFINE(ret, name, params) PFN_nw_##name nw_##name;
 NW_GL_FUNCTIONS(NW_GL_DEFINE)
+NW_GL_FILTER_FUNCTIONS(NW_GL_DEFINE)
 #undef NW_GL_DEFINE
 
 /* Not in every dialect. */
@@ -91,6 +92,7 @@ bool nw_gl_load(void)
 #define NW_GL_LOAD(ret, name, params) \
     nw_##name = (PFN_nw_##name)nw_gl_find(#name, &ok);
     NW_GL_FUNCTIONS(NW_GL_LOAD)
+    NW_GL_FILTER_FUNCTIONS(NW_GL_LOAD)
 #undef NW_GL_LOAD
     nw_gl_depth_double = NULL;
     nw_gl_depth_float = NULL;

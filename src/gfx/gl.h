@@ -211,12 +211,49 @@ typedef ptrdiff_t GLsizeiptr;
     X(void, glBlitFramebuffer, (GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, \
         GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter))
 
+/* The GPU's own texture filter in place of the shader's copy of the GS's, and timers of the GPU's work. */
+#ifndef NW_GL_FILTER
+#ifdef __SWITCH__
+#define NW_GL_FILTER 1
+#else
+#define NW_GL_FILTER 0
+#endif
+#endif
+#if NW_GL_FILTER
+#define GL_REPEAT 0x2901
+#define GL_TIMESTAMP 0x8E28
+#define GL_QUERY_RESULT 0x8866
+#define GL_QUERY_RESULT_AVAILABLE 0x8867
+#define NW_GL_FILTER_FUNCTIONS(X) \
+    X(void, glGenSamplers, (GLsizei n, GLuint *samplers)) \
+    X(void, glDeleteSamplers, (GLsizei n, const GLuint *samplers)) \
+    X(void, glBindSampler, (GLuint unit, GLuint sampler)) \
+    X(void, glSamplerParameteri, (GLuint sampler, GLenum pname, GLint param)) \
+    X(void, glGenQueries, (GLsizei n, GLuint *ids)) \
+    X(void, glDeleteQueries, (GLsizei n, const GLuint *ids)) \
+    X(void, glQueryCounter, (GLuint id, GLenum target)) \
+    X(void, glGetQueryObjectiv, (GLuint id, GLenum pname, GLint *params)) \
+    X(void, glGetQueryObjectui64v, (GLuint id, GLenum pname, uint64_t *params))
+#else
+#define NW_GL_FILTER_FUNCTIONS(X)
+#endif
+
 #define NW_GL_DECLARE(ret, name, params) \
     typedef ret (NW_GLAPI *PFN_nw_##name) params; \
     extern PFN_nw_##name nw_##name;
 NW_GL_FUNCTIONS(NW_GL_DECLARE)
+NW_GL_FILTER_FUNCTIONS(NW_GL_DECLARE)
 #undef NW_GL_DECLARE
 
+#define glGenSamplers nw_glGenSamplers
+#define glDeleteSamplers nw_glDeleteSamplers
+#define glBindSampler nw_glBindSampler
+#define glSamplerParameteri nw_glSamplerParameteri
+#define glGenQueries nw_glGenQueries
+#define glDeleteQueries nw_glDeleteQueries
+#define glQueryCounter nw_glQueryCounter
+#define glGetQueryObjectiv nw_glGetQueryObjectiv
+#define glGetQueryObjectui64v nw_glGetQueryObjectui64v
 #define glClear nw_glClear
 #define glClearColor nw_glClearColor
 #define glViewport nw_glViewport

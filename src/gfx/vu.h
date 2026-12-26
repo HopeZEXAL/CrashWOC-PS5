@@ -154,6 +154,7 @@ uint32_t nw_vu_use(NwVuProgram program, const NwVuObject *o, const NwVuMaterial 
 /* Whether the target keeps the alpha the passes write (a PSMCT24 frame does not). */
 void nw_vu_alpha_writes(bool on);
 void nw_vu_filter(NwTexFilter filter);
+unsigned int nw_vu_linear_sampler(void); /* with NW_GL_FILTER (gfx/gl.h) */
 void nw_vu_pass(const NwVuMaterial *m, const NwMtlPass *pass);
 void nw_vu_texture(NwVuTexture *tex, const NwTex *t);
 void nw_vu_texture_free(NwVuTexture *tex);

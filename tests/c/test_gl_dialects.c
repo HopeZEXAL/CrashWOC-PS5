@@ -923,7 +923,11 @@ static bool shots(NwPlatform *p, const char *dir, const char *tag, Picture shot[
     publish(&o, true);
     SDL_snprintf(name, sizeof(name), "%s-again", tag);
     ok = ok && shoot(p->window, dir, name, &shot[SHOT_AGAIN]);
+#if NW_GL_FILTER /* a console's limits */
+    ok = ok && auto_scale(1200, 2) && auto_scale(3000, 2);
+#else
     ok = ok && auto_scale(1200, 3) && auto_scale(3000, SDL_min(6, NW_BACKEND_SCALE_AUTO));
+#endif
 
     free_objects(&o);
     ok = ok && gl_ok("frees");
@@ -967,7 +971,7 @@ int main(int argc, char **argv)
         return 77;
     }
     SDL_CreateDirectory(dir);
-    for (int d = 0; d < NW_GL_DIALECTS && ok; d++) {
+    for (int d = 0; d < (NW_GL_FILTER ? NW_GL_ES : NW_GL_DIALECTS) && ok; d++) {
         NwPlatform p = { 0 };
         if (!window_open(&p, (NwGlDialect)d)) {
             continue;

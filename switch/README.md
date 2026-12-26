@@ -42,6 +42,7 @@ The first-time setup takes taps on the touch screen, or the D-pad or left stick 
 
 Send `nuworld.log` from `/switch/crashwoc-nuworld/` and, after a crash, `crash.log`.
 While a game runs the log gets a line of timings every ten seconds: frames a second, and where each frame's time went.
+"Internal scale: auto" follows the GPU: up to 1.5x in the hands and 2x in the dock, down to 1x in heavy scenes.
 Settings are in `switch.toml` there; deleting it brings the defaults back.
 
 ## Building
