@@ -1,3 +1,55 @@
+diff --git a/src/cpuinfo/SDL_cpuinfo.c b/src/cpuinfo/SDL_cpuinfo.c
+index 27483fb..4e57c8a 100644
+--- a/src/cpuinfo/SDL_cpuinfo.c
++++ b/src/cpuinfo/SDL_cpuinfo.c
+@@ -33,6 +33,11 @@
+ #define USE_GETPAGESIZE
+ #endif
+ 
++#ifdef SDL_PLATFORM_SWITCH
++#include <switch.h>
++#undef HAVE_SYSCTLBYNAME // libnx asks the bsd service, which waits forever before socketInitialize
++#endif
++
+ #if defined(HAVE_SYSCONF) || defined(USE_GETPAGESIZE)
+ #include <unistd.h>
+ #endif
+@@ -628,6 +633,12 @@ static int SDL_NumLogicalCPUCores = 0;
+ int SDL_GetNumLogicalCPUCores(void)
+ {
+     if (!SDL_NumLogicalCPUCores) {
++#ifdef SDL_PLATFORM_SWITCH
++        u64 mask = 0;
++        if (R_SUCCEEDED(svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) {
++            SDL_NumLogicalCPUCores = __builtin_popcountll(mask);
++        }
++#endif
+ #if defined(HAVE_SYSCONF) && defined(_SC_NPROCESSORS_ONLN)
+         if (SDL_NumLogicalCPUCores <= 0) {
+             SDL_NumLogicalCPUCores = (int)sysconf(_SC_NPROCESSORS_ONLN);
+@@ -1122,6 +1133,12 @@ static int SDL_SystemRAM = 0;
+ int SDL_GetSystemRAM(void)
+ {
+     if (!SDL_SystemRAM) {
++#ifdef SDL_PLATFORM_SWITCH
++        u64 bytes = 0;
++        if (R_SUCCEEDED(svcGetInfo(&bytes, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0))) {
++            SDL_SystemRAM = (int)(bytes / (1024 * 1024));
++        }
++#endif
+ #if defined(HAVE_SYSCONF) && defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
+         if (SDL_SystemRAM <= 0) {
+             SDL_SystemRAM = (int)((Sint64)sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE) / (1024 * 1024));
+@@ -1207,6 +1224,9 @@ static int SDL_SystemPageSize = -1;
+ int SDL_GetSystemPageSize(void)
+ {
+     if (SDL_SystemPageSize == -1) {
++#ifdef SDL_PLATFORM_SWITCH
++        SDL_SystemPageSize = 0x1000;
++#endif
+ #ifdef SDL_PLATFORM_SYSTEM_PAGE_SIZE_PRIVATE  // consoles will define this in a platform-specific internal header.
+         SDL_SystemPageSize = SDL_PLATFORM_SYSTEM_PAGE_SIZE_PRIVATE;
+ #endif
 diff --git a/src/joystick/switch/SDL_sysjoystick.c b/src/joystick/switch/SDL_sysjoystick.c
 index 5c104be..8642b24 100644
 --- a/src/joystick/switch/SDL_sysjoystick.c
