@@ -1122,7 +1122,8 @@ void NuRndrParticleGroup(struct debchunk_s *chunk, struct debdma_s *list, struct
     NwInterpScope scope = nw_interp_begin(chunk, list, mtx, 0.0f);
     nw_rndr_particles(rndrstream_ptl, n * 32, &l, &ptls);
     nw_interp_end(scope);
-    memset(l, 0, sizeof(*l));
+    l->head[0] = l->head[2] = 0.0f;
+    memset(l->pad, 0, sizeof(l->pad));
     l->head[1] = list->grav;
     l->head[3] = list->time;
     const s32 uv[8] = { list->u0, list->v0, list->u1, list->v1, list->u2, list->v2, list->u3, list->v3 };

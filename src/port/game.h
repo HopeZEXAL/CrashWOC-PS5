@@ -60,6 +60,8 @@ void nw_game_on_fatal(void (*fn)(const char *message));
 void nw_game_swap(void);
 /* fn runs on the game thread at each swap (the Vita's timing test); before the game starts. */
 void nw_game_on_swap(void (*fn)(void));
+/* How long the game has waited for the clock so far, in ns (game thread). */
+uint64_t nw_game_waited(void);
 /* Sets the EE FPU's float mode on a new host thread of an EE thread. */
 void nw_game_host_enter(void);
 

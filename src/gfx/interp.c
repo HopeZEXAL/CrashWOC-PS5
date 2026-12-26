@@ -332,6 +332,10 @@ static uint32_t nw_interp_object(const void *src, const void *obj, const void *p
 
 NwInterpScope nw_interp_begin(const void *src, const void *obj, const void *pose, float radius)
 {
+#ifdef NW_NO_INTERP
+    (void)src, (void)obj, (void)pose, (void)radius;
+    return (NwInterpScope){ 0 };
+#else
     NwInterpScope was = { nw_ik.obj, nw_ik.at, nw_ik.n, nw_ik.joint };
     if (nw_ik.obj) {
         uint64_t key = nw_mix(nw_mix(nw_ik.obj, nw_ik.at), (uintptr_t)obj);
@@ -344,10 +348,14 @@ NwInterpScope nw_interp_begin(const void *src, const void *obj, const void *pose
     nw_ik.at = 0;
     nw_ik.n = 0;
     return was;
+#endif
 }
 
 void nw_interp_end(NwInterpScope was)
 {
+#ifdef NW_NO_INTERP
+    (void)was;
+#else
     nw_ik.obj = was.obj;
     nw_ik.at = was.at;
     nw_ik.n = was.n;
@@ -355,16 +363,24 @@ void nw_interp_end(NwInterpScope was)
     if (!nw_ik.obj) {
         nw_ik.scope = 0;
     }
+#endif
 }
 
 void nw_interp_at(uint32_t a, uint32_t b, uint32_t c)
 {
+#ifdef NW_NO_INTERP
+    (void)a, (void)b, (void)c;
+#else
     nw_ik.at = (uint32_t)nw_mix(nw_mix(a, b), c);
     nw_ik.n = 0;
+#endif
 }
 
 void nw_interp_joints(const void *joints, const void *parents, size_t stride, uint32_t n)
 {
+#ifdef NW_NO_INTERP
+    (void)joints, (void)parents, (void)stride, (void)n;
+#else
     if (nw_ik.obj != NW_ROOT || !nw_ik.scope || !n || n >= NW_JOINT_NONE) {
         return;
     }
@@ -380,6 +396,7 @@ void nw_interp_joints(const void *joints, const void *parents, size_t stride, ui
     o->bones = nw_ik.nbones;
     o->nbones = n;
     nw_ik.nbones += n;
+#endif
 }
 
 void nw_interp_joint(uint32_t joint)
@@ -389,6 +406,10 @@ void nw_interp_joint(uint32_t joint)
 
 void nw_interp_cmd(NwCmd *c)
 {
+#ifdef NW_NO_INTERP
+    c->key = 0;
+    c->scope = 0;
+#else
     NwCmdOp op = (NwCmdOp)c->op;
     c->key = 0;
     c->scope = 0;
@@ -402,6 +423,7 @@ void nw_interp_cmd(NwCmd *c)
     c->epoch = (uint16_t)nw_ik.frame;
     c->body = 0;
     c->joint = nw_ik.joint;
+#endif
 }
 
 static uint64_t nw_interp_new(uint64_t base)
@@ -640,6 +662,11 @@ static void nw_interp_cameras(NwPacket *p)
 
 void nw_interp_publish(NwPacket *p)
 {
+#ifdef NW_NO_INTERP
+    p->snap = nw_ik.snap;
+    nw_ik.snap = false;
+    nw_ik.frame++;
+#else
     NwFrame *now = &nw_ik.now;
     p->snap = nw_ik.snap;
     nw_ik.snap = false;
@@ -676,6 +703,7 @@ void nw_interp_publish(NwPacket *p)
     }
     nw_ik.nbones = 0;
     nw_ik.frame++;
+#endif
 }
 
 void nw_interp_key(const void *key)

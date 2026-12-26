@@ -17,6 +17,11 @@ void nw_nusound_init(const struct NwVfs *vfs, uint64_t (*now_us)(void));
 /* ProcessEECommand: function 0 runs the batch in send; every call copies the reply into recv. */
 void nw_nusound_rpc(unsigned fno, const void *send, size_t ssize, void *recv, size_t rsize);
 
+/* Runs the module and the SPU on a thread of their own from now on: a batch waits for nothing but the lock. */
+bool nw_nusound_start_thread(void);
+/* The thread's working time in us since the last call; behind: how far it is from the clock, in us. */
+int nw_nusound_thread_us(int *behind);
+
 void nw_nusound_cd_moved(void);
 
 /* On (the default) the drive and the SPU DMA take their PCSX2 time, off none. Any thread; init keeps it. */

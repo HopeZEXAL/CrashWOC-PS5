@@ -170,9 +170,19 @@ uint64_t nw_game_time_ns(void)
     return nw_game.clock.mode == NW_CLOCK_STEPPED ? nw_game_us() * 1000 : SDL_GetTicksNS();
 }
 
+static uint64_t nw_game_wait_ns;
+
 uint64_t nw_game_wait_edge(uint64_t seen, int32_t timeout_ms)
 {
-    return nw_clock_wait(&nw_game.clock, seen, timeout_ms);
+    uint64_t start = SDL_GetTicksNS();
+    uint64_t edges = nw_clock_wait(&nw_game.clock, seen, timeout_ms);
+    nw_game_wait_ns += SDL_GetTicksNS() - start;
+    return edges;
+}
+
+uint64_t nw_game_waited(void)
+{
+    return nw_game_wait_ns;
 }
 
 uint64_t nw_game_watch_edge(uint64_t seen, int32_t timeout_ms)

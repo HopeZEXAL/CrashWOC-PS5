@@ -7,6 +7,9 @@
 #include <string.h>
 
 #include <SDL3/SDL.h>
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#endif
 
 #include "audio/irx.h"
 #include "audio/libsd.h"
@@ -16,6 +19,7 @@
 #define NW_IRX_DT 256     /* AdpcmSetParam's dt[] */
 #define NW_IRX_REPORTED 4 /* streams in the reply */
 #define NW_IRX_NO_REQUEST 0xffff
+#define NW_IRX_RUN_US 2000    /* the sound thread's longest hold of the lock, in sound */
 #define NW_IRX_TICK_US 16666 /* the stream thread's hard timer */
 #define NW_IRX_UPLOAD_PASSES 16 /* an instant upload's passes per call; it takes up to 5, a stuck one ends there */
 #define NW_IOP_HZ 36864000u
@@ -1262,13 +1266,9 @@ static void nw_iop_interrupts(uint64_t cycle)
 }
 
 /* Off the hardware speed a resident sample's upload runs to its end with the SPU held. */
-static void nw_iop_catch_up(void)
+static void nw_iop_catch_up_to(uint64_t now)
 {
-    if (!iop.timer || !iop.now_us) {
-        return;
-    }
-    uint64_t now = iop.now_us();
-    if (now < iop.timer_us) {
+    if (!iop.timer || !iop.now_us || now < iop.timer_us) {
         return;
     }
     uint64_t due = (now - iop.timer_us) / NW_IRX_TICK_US;
@@ -1286,6 +1286,66 @@ static void nw_iop_catch_up(void)
         StreamADPCM();
         nw_iop_interrupts(nw_spu2_cycle());
     }
+}
+
+static void nw_iop_catch_up(void)
+{
+    if (iop.now_us) {
+        nw_iop_catch_up_to(iop.now_us());
+    }
+}
+
+static struct {
+    SDL_Mutex *lock; /* the module and the SPU; NULL: they run on the calling thread */
+    SDL_AtomicInt us, behind;
+} nw_irx_thread;
+
+static int SDLCALL nw_irx_run(void *user)
+{
+    (void)user;
+#ifdef __vita__
+    sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_2);
+#endif
+    uint64_t done = 0;
+    for (;;) {
+        uint64_t start = SDL_GetTicksNS(), now = iop.now_us();
+        done = done > now || now - done > 1000000 ? now : done;
+        /* In short runs, as the game waits for the lock at its commands. */
+        done = SDL_min(now, done + NW_IRX_RUN_US);
+        SDL_LockMutex(nw_irx_thread.lock);
+        nw_iop_catch_up_to(done);
+        SDL_UnlockMutex(nw_irx_thread.lock);
+        SDL_AddAtomicInt(&nw_irx_thread.us, (int)((SDL_GetTicksNS() - start) / 1000));
+        SDL_SetAtomicInt(&nw_irx_thread.behind, (int)(now - done));
+        if (done == now) {
+            SDL_Delay(2);
+        }
+    }
+    return 0;
+}
+
+bool nw_nusound_start_thread(void)
+{
+    if (!nw_irx_thread.lock) {
+        SDL_Mutex *lock = SDL_CreateMutex();
+        nw_irx_thread.lock = lock;
+        SDL_Thread *t = lock ? SDL_CreateThread(nw_irx_run, "sound", NULL) : NULL;
+        if (!t) {
+            nw_irx_thread.lock = NULL;
+            SDL_DestroyMutex(lock);
+            return false;
+        }
+        SDL_DetachThread(t);
+    }
+    return true;
+}
+
+int nw_nusound_thread_us(int *behind)
+{
+    if (behind) {
+        *behind = SDL_GetAtomicInt(&nw_irx_thread.behind);
+    }
+    return SDL_SetAtomicInt(&nw_irx_thread.us, 0);
 }
 
 /* The EE's current path (NuFileGetCurrentPath), where the DATs open; each call resets the SPU. */
@@ -1444,11 +1504,15 @@ static void AdpcmSetParam(const uint16_t *jdata, size_t words)
 
 void nw_nusound_rpc(unsigned fno, const void *send, size_t ssize, void *recv, size_t rsize)
 {
-    nw_iop_catch_up();
+    SDL_LockMutex(nw_irx_thread.lock); /* NULL is no lock */
+    if (!nw_irx_thread.lock) {
+        nw_iop_catch_up();
+    }
     if (fno == 0 && send) {
         AdpcmSetParam(send, ssize / sizeof(uint16_t));
     }
     if (recv) {
         memcpy(recv, irx.ret, rsize < sizeof(irx.ret) ? rsize : sizeof(irx.ret));
     }
+    SDL_UnlockMutex(nw_irx_thread.lock);
 }

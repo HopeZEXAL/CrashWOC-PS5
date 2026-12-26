@@ -588,6 +588,12 @@ static void nw_spu2_voices(int32_t dry[2][2], int32_t wet[2][2], bool mix)
         const uint32_t *sw = core->sw;
         for (unsigned i = 0; i < NW_SPU2_VOICES; i++) {
             NwSpu2Voice *v = &core->voice[i];
+#ifdef NW_NATIVE_FLOAT
+            /* A stopped voice only moves its address and ENDX, which the IRX does not look at. */
+            if (v->phase == NW_ADSR_STOPPED) {
+                continue;
+            }
+#endif
             for (int s = 0; s < 2; s++) {
                 nw_spu2_sweep(v->param[s], &v->vol[s], &v->vol_counter[s]);
             }
@@ -642,7 +648,17 @@ static int32_t nw_spu2_mul(int32_t x, int32_t y)
 static uint32_t nw_spu2_revb_at(const NwSpu2Core *c, uint32_t offset)
 {
     uint32_t start = nw_spu2_esa(c), end = nw_spu2_eea(c);
-    return (start + ((nw_spu2_clock.ticks >> 1) + offset) % (end - start + 1)) & NW_SPU2_WORD_MASK;
+    /* Sixteen a sample, and the Vita's CPU has no divide: the clock's part is worked out once. */
+    static uint32_t of_tick[2] = { UINT32_MAX, UINT32_MAX }, of_len[2], of[2];
+    uint32_t len = end - start + 1, tick = nw_spu2_clock.ticks >> 1;
+    unsigned i = (unsigned)(c - spu.core);
+    if (of_tick[i] != tick || of_len[i] != len) {
+        of_tick[i] = tick;
+        of_len[i] = len;
+        of[i] = tick % len;
+    }
+    uint32_t at = offset < len && tick < 0x80000000u - len ? of[i] + offset : (tick + offset) % len;
+    return (start + (at >= len ? at - len : at)) & NW_SPU2_WORD_MASK;
 }
 
 static int32_t nw_spu2_filter(const int16_t *ring, unsigned pos, int scale)

@@ -9,6 +9,39 @@
 
 #define NW_EE_MAX 0x1.fffffep128
 
+#ifdef NW_NATIVE_FLOAT
+/* The FPU already rounds and flushes as the EE's (port/game.c), so singles do; only the guard bits differ. */
+static inline double nw_ee_in(float f)
+{
+    uint32_t bits;
+    memcpy(&bits, &f, sizeof(bits));
+    return (bits >> 23 & 0xFF) == 0xFF ? (bits >> 31 ? -FLT_MAX : FLT_MAX) : f;
+}
+
+static inline double nw_ee_add(double a, double b)
+{
+    return (float)a + (float)b;
+}
+
+static inline double nw_ee_sub(double a, double b)
+{
+    return (float)a - (float)b;
+}
+
+static inline double nw_ee_mul(double a, double b)
+{
+    return (float)a * (float)b;
+}
+
+static inline double nw_ee_div(double a, double b)
+{
+    float d = (float)b;
+    if (fabsf(d) < FLT_MIN) {
+        return signbit(a) != signbit(b) ? -FLT_MAX : FLT_MAX;
+    }
+    return (float)a / d;
+}
+#else
 static inline double nw_ee_in(float f)
 {
     uint32_t bits;
@@ -93,6 +126,8 @@ static inline double nw_ee_div(double a, double b)
     }
     return nw_ee_nearest(a / b);
 }
+
+#endif
 
 static inline float nw_ee_out(double v)
 {

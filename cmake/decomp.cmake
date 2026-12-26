@@ -124,7 +124,6 @@ set(nw_decomp_flags
   -Werror=int-to-pointer-cast -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types
   -Werror=return-type)
 
-option(NUWORLD_NATIVE_FLOAT "Leave float arithmetic to the host FPU: faster, not bit-exact with the EE" OFF)
 if(NUWORLD_NATIVE_FLOAT)
   set(nw_softdouble ${Python3_EXECUTABLE} ${nw_tools}/softdouble.py --native-float)
 else()
@@ -223,6 +222,14 @@ add_custom_command(OUTPUT ${nw_gen}/previews_manifest.c
   VERBATIM)
 target_sources(crashwoc-nuworld PRIVATE src/platform/previewsync.c ${nw_gen}/previews_manifest.c)
 target_compile_definitions(crashwoc-nuworld PRIVATE NW_WITH_GAME)
+endif()
+
+option(NUWORLD_BENCH "Build nuworld_bench, the Vita's timing test for a PC" OFF)
+if(NUWORLD_BENCH)
+  add_executable(nuworld_bench vita/tools/bench.c)
+  target_include_directories(nuworld_bench PRIVATE src)
+  target_link_libraries(nuworld_bench PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend nuworld_gfx
+    nuworld_port SDL3::SDL3)
 endif()
 
 if(NUWORLD_FUZZ)
