@@ -39,6 +39,9 @@
 #include "frontend/settings.h"
 #include "frontend/touchpaint.h"
 #include "frontend/video.h"
+#ifdef __SWITCH__
+#include "../switch/src/host.h"
+#endif
 #include "gameplay/gameplay.h"
 #include "gameplay/holiday.h"
 #include "gameplay/menupaint.h"
@@ -734,6 +737,10 @@ static int nw_boot_prepare(const char *data_dir, NwClockMode mode, bool hardware
     }
     nw_nusound_init(&vfs, nw_game_us);
     nw_nusound_set_hardware_speed(hardware_speed);
+#ifdef __SWITCH__
+    nw_nusound_start_thread();
+    nw_wide_keep_hidden(true);
+#endif
     nw_ee_set_disc_loader(BGLoadLevel);
     if (nw_run_level && !nw_level_start(nw_run_level)) {
         nw_log_error(NW_LOG_APP, "--level %s: no such level on the disc", nw_run_level);
@@ -1527,6 +1534,9 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     bool running = true;
     nw_game_on_hold(nw_gameplay_rest);
     SDL_AddEventWatch(nw_boot_rest, &rest);
+#ifdef __SWITCH__
+    nw_switch_boost(false);
+#endif
     while (running) {
         nw_pacer_wait(&pacer, nw_video_fps(&settings));
         SDL_Event event;
@@ -1603,11 +1613,22 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         nw_android_update_frame(nw_presence_on_title(&snap), nw_boot_installs, &rest);
         int width, height;
         nw_display_size(platform.window, &width, &height);
+#ifdef __SWITCH__
+        uint64_t frame_start = SDL_GetTicksNS();
+        const NwPacket *drawn = nw_backend_frame(width, height, -1.0);
+#else
         nw_backend_frame(width, height, settings.interpolation ? nw_game_edge_time() : -1.0);
+#endif
         nw_menupaint_scale(nw_backend_scale());
         nw_touch_paint();
         nw_debug_frame();
+#ifdef __SWITCH__
+        uint64_t frame_drawn = SDL_GetTicksNS();
         SDL_GL_SwapWindow(platform.window);
+        nw_switch_measure(frame_start, frame_drawn, drawn ? drawn->seq : 0, drawn ? drawn->ncmds : 0, width, height);
+#else
+        SDL_GL_SwapWindow(platform.window);
+#endif
     }
     SDL_RemoveEventWatch(nw_boot_rest, &rest);
     nw_discord_stop();

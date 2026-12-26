@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Compiler launcher: double arithmetic and C runtime float calls go through src/hle/eedouble.c, what processors answer
-differently through src/hle/fpconv.c."""
+differently through src/hle/fpconv.c.
+
+--native-float (the Switch) keeps the host FPU's own arithmetic, the calls that made it slow there, and redirects only the
+C runtime's functions and the conversions to integers: the last bit of a sum can differ from the EE's."""
 from __future__ import annotations
 
 import re
@@ -139,7 +142,25 @@ def flush(line: str, i: int, used: set[str]) -> str:
     return f"{''.join(calls)}{line[:m.end()]}{', '.join(args)}{line[end - 1:]}"
 
 
-def rewrite(ir: str, fpu: bool = True, hosts: set[str] | None = None, double: bool = True) -> str:
+NATIVE_TO_INT = re.compile(r"= fpto([su])i (float|double) (\S+) to i(8|16|32|64)\b")
+
+
+def native_line(line: str, fn: str, used: set[str]) -> str:
+    """A cast keeps the EE's answer for a negative number to an unsigned type, which ARM would make 0."""
+    if "fptoui <" in line:
+        raise Unsupported(f"{fn}: a vector conversion: {line.strip()}")
+
+    def call(m: re.Match) -> str:
+        n = int(m.group(4))
+        name = f"nw_fp_f{32 if m.group(2) == 'float' else 64}_{m.group(1) if n > 16 else 'i'}{n}"
+        used.add(name)
+        return f"= call i{n} @{name}({m.group(2)} {m.group(3)})"
+
+    return NATIVE_TO_INT.sub(call, line)
+
+
+def rewrite(ir: str, fpu: bool = True, hosts: set[str] | None = None, double: bool = True,
+            native: bool = False) -> str:
     lines = ir.split("\n")
     defined = {m.group(1) for line in lines if (m := DEFINE.match(line))}
     used: set[str] = set()
@@ -158,6 +179,8 @@ def rewrite(ir: str, fpu: bool = True, hosts: set[str] | None = None, double: bo
             fn = m.group(1)
         elif line.startswith("}"):
             fn = None
+        elif fn is not None and native:
+            lines[i] = line = native_line(line, fn, used)
         elif fn is not None:
             if PLAIN.search(line) or LIBM.search(line):
                 raise Unsupported(f"{fn}: no software double for {line.strip()}")
@@ -239,6 +262,9 @@ def split(args: list[str]) -> tuple[str, str]:
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         raise SystemExit("usage: softdouble.py <clang> <args...> -o <obj> -c <src>")
+    native = argv[0] == "--native-float"
+    if native:
+        argv = argv[1:]
     cc, args = argv[0], argv[1:]
     obj, src = split(args)
     ll = Path(obj + ".ll")
@@ -256,7 +282,7 @@ def main(argv: list[str]) -> int:
     hosts: set[str] = set()
     try:
         ll.write_text(rewrite(ll.read_text(encoding="utf-8"), not VU0.search(Path(src).name), hosts,
-                              not LIBM_UNIT.search(Path(src).as_posix())), encoding="utf-8", newline="\n")
+                              not LIBM_UNIT.search(Path(src).as_posix()), native), encoding="utf-8", newline="\n")
         check_host(src, hosts, host_list())
     except Unsupported as e:
         print(f"{src}: softdouble: {e}", file=sys.stderr)

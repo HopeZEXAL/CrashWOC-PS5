@@ -38,7 +38,11 @@ The picture is 1280x720 in the hands and 1920x1080 in the dock.
 
 ## If something goes wrong
 
+The first-time setup takes taps on the touch screen, or the D-pad or left stick with A or B.
+
 Send `nuworld.log` from `/switch/crashwoc-nuworld/` and, after a crash, `crash.log`.
+While a game runs the log gets a line of timings every ten seconds: frames a second, and where each frame's time went.
+Settings are in `switch.toml` there; deleting it brings the defaults back.
 
 ## Building
 

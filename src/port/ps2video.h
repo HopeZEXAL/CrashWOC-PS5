@@ -7,4 +7,8 @@ void nw_vblank_count(void *user, unsigned edges);
 /* EE thread at a yield point; a masked interrupt stays pending until unmasked, as the INTC's pending bit does. */
 void nw_vblank_deliver(unsigned edges);
 
+/* The game's frames since the last call, what its thread spent on them, waits left out, and how much of that went on
+ * its steps and on drawing the scene. Any thread. */
+int nw_ps2video_busy(int *busy_us, int *steps_us, int *scene_us);
+
 #endif

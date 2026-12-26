@@ -99,6 +99,15 @@ else()
   add_compile_definitions($<$<CONFIG:Debug>:NW_HIGH_HEAP>)
 endif()
 
+option(NUWORLD_NATIVE_FLOAT "Leave float arithmetic to the host FPU: faster, not bit-exact with the EE" OFF)
+if(NUWORLD_NATIVE_FLOAT)
+  add_compile_definitions(NW_NATIVE_FLOAT)
+endif()
+option(NUWORLD_INTERP "Frames between the game's, for displays over 60 Hz" ON)
+if(NOT NUWORLD_INTERP)
+  add_compile_definitions(NW_NO_INTERP)
+endif()
+
 include(FetchContent)
 FetchContent_Declare(imgui
   GIT_REPOSITORY https://github.com/ocornut/imgui.git

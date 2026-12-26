@@ -512,6 +512,9 @@ void nw_settings_defaults(NwSettings *s)
     s->discord = false;
     s->updates = false;
     s->minidump = false;
+    s->interpolation = false;
+    s->draw_distance = 200;
+    s->fog = 70;
 #endif
 }
 

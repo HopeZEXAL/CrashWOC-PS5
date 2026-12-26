@@ -184,7 +184,9 @@ float nw_wide_cut_frame(struct instNUGCUTSCENE_s *scene, struct NUGCUTCHAR_s *wh
 #define NW_WIDE(ps2, host) (host)
 #define NW_WIDE_SCALE(x, f) ((x) * (f))
 #define NW_WIDE_ONLY(stmt) stmt
-#define NW_WIDE_PVS(test) ((test) || nw_wide.pvs_all)
+struct nugscn_s;
+int nw_wide_pvs(const struct nugscn_s *scene, const struct nuinstance_s *inst);
+#define NW_WIDE_PVS(test) ((test) || (nw_wide.pvs_all && nw_wide_pvs(scene, inst)))
 #define NW_WIDE_ANIM(inst, test) nw_wide_anim(inst, test)
 #define NW_WIDE_SEEN(drawn) (nw_wide_mark(), nw_wide_seen(drawn))
 #define NW_WIDE_HUD(m) nw_wide_hud(m)

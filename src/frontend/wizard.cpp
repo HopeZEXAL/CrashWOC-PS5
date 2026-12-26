@@ -468,11 +468,22 @@ NwWizardResult nw_wizard_draw(NwWizard *w)
 
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, height));
+#ifdef __SWITCH__
+    /* A window per page: each opens with its first button chosen. */
+    char name[48];
+    SDL_snprintf(name, sizeof(name), NW_APP_NAME "###setup%d", (int)w->page);
+    ImGui::Begin(name, NULL,
+#else
     ImGui::Begin(NW_APP_NAME, NULL,
+#endif
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_AlwaysAutoResize);
+#ifdef __SWITCH__
+    ImGui::TextDisabled(NW_APP_NAME " - first-time setup. Tap a button, or use the D-pad and A.");
+#else
     ImGui::TextDisabled(NW_APP_NAME " - first-time setup");
+#endif
     if (w->page == NW_PAGE_TRUST && nw_android_update_trusted()) {
         w->page = NW_PAGE_PICK;
     }

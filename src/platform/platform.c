@@ -3,6 +3,9 @@
 #include "app.h"
 #include "gfx/gl.h"
 #include "platform/log.h"
+#ifdef __SWITCH__
+#include "../../switch/src/host.h"
+#endif
 
 #ifdef SDL_PLATFORM_ANDROID
 #define NW_PLATFORM_FULLSCREEN SDL_WINDOW_FULLSCREEN
@@ -117,6 +120,9 @@ bool nw_platform_init(NwPlatform *p, const char *title, int width, int height)
         return false;
     }
 
+#ifdef __SWITCH__
+    nw_switch_boost(true); /* the shaders compile at every start; nw_boot ends it */
+#endif
     nw_gl_attributes();
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);

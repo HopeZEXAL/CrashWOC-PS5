@@ -11,6 +11,8 @@
 #define NW_BACKEND_SCALE_AUTO 4 /* the most auto takes: a MacBook is too slow for every pixel of its display */
 #elif defined(__ANDROID__)
 #define NW_BACKEND_SCALE_AUTO 3
+#elif defined(__SWITCH__)
+#define NW_BACKEND_SCALE_AUTO 2 /* 1708x896; 3 is more pixels than a docked Switch fills in time */
 #else
 #define NW_BACKEND_SCALE_AUTO NW_BACKEND_SCALE_MAX
 #endif

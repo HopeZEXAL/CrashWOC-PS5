@@ -54,3 +54,9 @@ source = "src/port/scene.c"
 calls = { cosf = 2, sinf = 2 }
 simulation = false
 why = "the scene viewer's camera"
+
+[[unit]]
+source = "src/port/wide.c"
+calls = { tanf = 1 }
+simulation = false
+why = "what a wide view draws of the hidden instances"

@@ -398,10 +398,8 @@ static void nw_debug_set_shown(bool shown)
     nw_pad_focus = shown;
     if (shown) {
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
-        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_AutoFirst, NULL, 0);
     } else {
         ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
-        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, NULL, 0);
     }
 #endif
     ImGui::GetIO().ClearInputKeys();

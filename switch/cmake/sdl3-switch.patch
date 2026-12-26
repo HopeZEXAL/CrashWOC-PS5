@@ -187,6 +187,86 @@ index 1df1d55..4aedac2 100644
  #else
      struct sched_param sched;
      int policy;
+diff --git a/src/video/switch/SDL_switchmouse.c b/src/video/switch/SDL_switchmouse.c
+index 677dedd..8e3f75e 100644
+--- a/src/video/switch/SDL_switchmouse.c
++++ b/src/video/switch/SDL_switchmouse.c
+@@ -48,7 +48,7 @@ void SWITCH_InitMouse(void)
+ void SWITCH_PollMouse(Uint64 timestamp)
+ {
+     SDL_Window *window = SDL_GetKeyboardFocus();
+-    HidMouseState mouse_state;
++    HidMouseState mouse_state = { 0 };
+     size_t state_count;
+     uint64_t changed_buttons;
+     int dx, dy;
+@@ -59,6 +59,10 @@ void SWITCH_PollMouse(Uint64 timestamp)
+     }
+ 
+     state_count = hidGetMouseStates(&mouse_state, 1);
++    if (state_count == 0) {
++        /* no mouse: nothing is pressed, and nothing was written */
++        SDL_zero(mouse_state);
++    }
+     changed_buttons = mouse_state.buttons ^ prev_buttons;
+ 
+     if (changed_buttons & HidMouseButton_Left) {
+diff --git a/src/video/switch/SDL_switchtouch.c b/src/video/switch/SDL_switchtouch.c
+index b4c6716..633ae10 100644
+--- a/src/video/switch/SDL_switchtouch.c
++++ b/src/video/switch/SDL_switchtouch.c
+@@ -35,7 +35,7 @@ void SWITCH_InitTouch(void)
+ {
+     hidInitializeTouchScreen();
+     SDL_AddTouch(touch_id, SDL_TOUCH_DEVICE_DIRECT, "Switch");
+-    SDL_SetHintWithPriority(SDL_HINT_TOUCH_MOUSE_EVENTS, "0", SDL_HINT_DEFAULT);
++    SDL_SetHintWithPriority(SDL_HINT_TOUCH_MOUSE_EVENTS, "1", SDL_HINT_DEFAULT);
+     SDL_memset(&touchState, 0, sizeof(HidTouchScreenState));
+     SDL_memset(&touchStateOld, 0, sizeof(HidTouchScreenState));
+ }
+@@ -61,13 +61,13 @@ void SWITCH_PollTouch(Uint64 timestamp)
+ 
+     if (hidGetTouchScreenStates(&touchState, 1)) {
+         /* Finger down */
+-        if (touchStateOld.count < touchState.count) {
++        {
+             for (i = 0; i < touchState.count; i++) {
+                 found = false;
+ 
+                 for (j = 0; j < touchStateOld.count; j++) {
+                     if (touchStateOld.touches[j].finger_id == touchState.touches[i].finger_id) {
+-                        found = false;
++                        found = true;
+                         break;
+                     }
+                 }
+@@ -75,7 +75,7 @@ void SWITCH_PollTouch(Uint64 timestamp)
+                 if (!found) {
+                     SDL_SendTouch(timestamp, id,
+                                   (SDL_FingerID)touchState.touches[i].finger_id + 1,
+-                                  window, false,
++                                  window, SDL_EVENT_FINGER_DOWN,
+                                   (float)touchState.touches[i].x / rel_w,
+                                   (float)touchState.touches[i].y / rel_h, 1);
+                 }
+@@ -88,7 +88,7 @@ void SWITCH_PollTouch(Uint64 timestamp)
+ 
+             for (j = 0; j < touchState.count; j++) {
+                 if (touchState.touches[j].finger_id == touchStateOld.touches[i].finger_id) {
+-                    found = false;
++                    found = true;
+                     /* Finger moved */
+                     if (touchState.touches[j].x != touchStateOld.touches[i].x || touchState.touches[j].y != touchStateOld.touches[i].y) {
+                         SDL_SendTouchMotion(timestamp, id,
+@@ -106,7 +106,7 @@ void SWITCH_PollTouch(Uint64 timestamp)
+                 SDL_SendTouch(timestamp, id,
+                               (SDL_FingerID)touchStateOld.touches[i].finger_id + 1,
+                               window,
+-                              false,
++                              SDL_EVENT_FINGER_UP,
+                               (float)touchStateOld.touches[i].x / rel_w,
+                               (float)touchStateOld.touches[i].y / rel_h, 1);
+             }
 diff --git a/src/video/switch/SDL_switchvideo.c b/src/video/switch/SDL_switchvideo.c
 index 8742877..35e05dc 100644
 --- a/src/video/switch/SDL_switchvideo.c

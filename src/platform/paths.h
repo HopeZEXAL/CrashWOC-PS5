@@ -10,7 +10,11 @@
 #define NW_PATHS_PORTABLE "portable.txt"
 #define NW_PATHS_IMPORT "import"
 #define NW_PATHS_SAVES "saves"
+#ifdef __SWITCH__
+#define NW_PATHS_SETTINGS "switch.toml" /* not the first test builds' settings.toml: too heavy a picture */
+#else
 #define NW_PATHS_SETTINGS "settings.toml"
+#endif
 #define NW_PATHS_PROFILES "profiles"
 #define NW_PATHS_LOG "nuworld.log"
 #define NW_PATHS_LOG_PREVIOUS "nuworld.previous.log"

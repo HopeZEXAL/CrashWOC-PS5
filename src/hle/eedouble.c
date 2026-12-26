@@ -64,7 +64,11 @@ static float nw_ee_curve(float at, float t0, float t1, float dtime, float v0, fl
 
 float nw_ee_hermite(float at, float t0, float t1, float dtime, float v0, float v1, float s0, float s1)
 {
+#ifdef NW_NATIVE_FLOAT
+    return nw_ee_curve(at, t0, t1, dtime, v0, v1, s0, s1);
+#else
     NW_NEAREST(float, nw_ee_curve(at, t0, t1, dtime, v0, v1, s0, s1));
+#endif
 }
 
 float nw_host_sinf(float x)

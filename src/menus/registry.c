@@ -108,6 +108,11 @@ bool nw_row_open(const NwRow *r, const NwMenuView *v, bool counted)
     if (counted && r->run == NW_RUN_FIXED) {
         return false;
     }
+#ifdef __SWITCH__
+    if (r->id == NW_ROW_INTERPOLATION) {
+        return false; /* 60 Hz screens, built without it */
+    }
+#endif
     if (v->f.android && (r->id == NW_ROW_WINDOW || r->id == NW_ROW_RESOLUTION || r->id == NW_ROW_VSYNC ||
                          r->id == NW_ROW_GRAPHICS_CARD || r->id == NW_ROW_DISCORD)) {
         return false;

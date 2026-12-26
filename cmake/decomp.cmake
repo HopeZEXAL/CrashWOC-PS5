@@ -120,7 +120,14 @@ set(nw_decomp_flags
   -Werror=int-to-pointer-cast -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types
   -Werror=return-type)
 
-list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap -fmath-errno)
+list(APPEND nw_decomp_flags -fmath-errno)
+if(NUWORLD_NATIVE_FLOAT)
+  list(APPEND nw_decomp_flags -fno-vectorize -fno-slp-vectorize)
+  set(nw_softdouble ${Python3_EXECUTABLE} ${nw_tools}/softdouble.py --native-float)
+else()
+  list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap)
+  set(nw_softdouble ${Python3_EXECUTABLE} ${nw_tools}/softdouble.py)
+endif()
 # A local retail reads before setting it is 0 with every compiler (the known ones: NW_HOST_INIT, NW_HOST_KEPT).
 list(APPEND nw_decomp_flags -ftrivial-auto-var-init=zero)
 # Retail writes past the end of members (instNuGCutSceneCreate's name); macOS' headers trap that by default.
@@ -203,7 +210,7 @@ target_include_directories(nuworld_game PRIVATE ${nw_decomp_includes} ${nw_gen})
 target_compile_options(nuworld_game PRIVATE ${nw_decomp_flags} -Wall -Wextra)
 # The EE's double rounding.
 set_target_properties(nuworld_decomp nuworld_game PROPERTIES
-  C_COMPILER_LAUNCHER "${Python3_EXECUTABLE};${nw_tools}/softdouble.py")
+  C_COMPILER_LAUNCHER "${nw_softdouble}")
 set_property(SOURCE ${nw_sources} ${nw_game_sources} APPEND PROPERTY OBJECT_DEPENDS ${nw_tools}/softdouble.py)
 # LINK_ONLY: nuworld_data's decomp flags must not reach the executable's own (C++) sources.
 target_link_libraries(nuworld_game PUBLIC $<LINK_ONLY:nuworld_data> nuworld_audio nuworld_gfx nuworld_menus nuworld_port nuworld_save
@@ -366,7 +373,7 @@ if(NUWORLD_TESTS)
   target_include_directories(nuworld_test_fpops PRIVATE ${nw_decomp_includes})
   target_compile_options(nuworld_test_fpops PRIVATE ${nw_decomp_flags} -Wall -Wextra -fno-sanitize=float-cast-overflow)
   set_target_properties(nuworld_test_fpops PROPERTIES
-    C_COMPILER_LAUNCHER "${Python3_EXECUTABLE};${nw_tools}/softdouble.py")
+    C_COMPILER_LAUNCHER "${nw_softdouble}")
   set_property(SOURCE tests/c/fpops.c tests/c/fpops_vu0.c APPEND PROPERTY OBJECT_DEPENDS ${nw_tools}/softdouble.py)
   add_executable(nuworld_test_fp tests/c/test_fp.c $<TARGET_OBJECTS:nuworld_test_fpops>)
   target_compile_options(nuworld_test_fp PRIVATE -Wall -Wextra)
