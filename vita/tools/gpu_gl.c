@@ -31,6 +31,25 @@ static const char vs_clip[] = "#version 330 core\n"
     "layout(location=0) in vec4 a_pos; layout(location=1) in vec2 a_tex; layout(location=2) in vec4 a_col;\n"
     "uniform vec4 u_scale; out vec4 v_col; out vec2 v_uv; out vec2 v_fog; uniform vec4 u_fog;\n"
     "void main(){ gl_Position = a_pos; v_uv=a_tex; v_col=a_col*u_scale; v_fog=vec2((gl_Position.w-gl_Position.z)*u_fog.x,gl_Position.w); }\n";
+#define LIGHTS "uniform vec4 u_light[9];\n" \
+    "vec3 lights(vec3 n){ vec3 d=max(u_light[0].xyz*n.x+u_light[1].xyz*n.y+u_light[2].xyz*n.z,vec3(0));\n" \
+    " return u_light[3].xyz+u_light[4].xyz*d.x+u_light[5].xyz*d.y+u_light[6].xyz*d.z; }\n"
+#define OUTPUT "uniform mat4 u_lv; uniform vec4 u_uvoff; uniform vec4 u_scale; uniform vec4 u_fog; out vec4 v_col; out vec2 v_uv; out vec2 v_fog;\n"
+#define FINISH " v_col=col*u_scale; v_fog=vec2((gl_Position.w-gl_Position.z)*u_fog.x,gl_Position.w); }\n"
+static const char vs_lit[] = "#version 330 core\n"
+    "layout(location=0) in vec4 a_pos; layout(location=1) in vec4 a_tex; layout(location=2) in vec4 a_col;\n" LIGHTS OUTPUT
+    "void main(){ gl_Position = u_lv*vec4(a_pos.xyz,1.0); vec3 lit=lights(vec3(a_pos.w,a_tex.zw/4096.0));\n"
+    " vec4 col=vec4(min(a_col.xyz*u_light[8].x+a_col.xyz*lit*u_light[8].y+u_light[7].xyz*lit,1.0),a_col.w);\n"
+    " v_uv=(a_tex.xy+u_uvoff.xy)/4096.0;\n" FINISH;
+static const char vs_skin[] = "#version 330 core\n"
+    "layout(location=0) in vec3 a_pos; layout(location=1) in vec3 a_nrm; layout(location=2) in vec2 a_tex;\n"
+    "layout(location=3) in vec4 a_weight; layout(location=4) in vec4 a_joint;\n"
+    "layout(std140) uniform Joints { vec4 j[192]; };\n" LIGHTS OUTPUT
+    "void main(){ vec4 q=vec4(a_pos,1.0); vec3 w=a_weight.xyz/32768.0; int a=int(a_joint.x)*3,b=int(a_joint.y)*3,c=int(a_joint.z)*3,n=int(a_joint.w)*3;\n"
+    " vec3 s=vec3(dot(j[a],q),dot(j[a+1],q),dot(j[a+2],q))*w.x+vec3(dot(j[b],q),dot(j[b+1],q),dot(j[b+2],q))*w.y\n"
+    "  +vec3(dot(j[c],q),dot(j[c+1],q),dot(j[c+2],q))*w.z;\n"
+    " vec3 nrm=vec3(dot(j[n].xyz,a_nrm),dot(j[n+1].xyz,a_nrm),dot(j[n+2].xyz,a_nrm));\n"
+    " gl_Position=u_lv*vec4(s,1.0); vec4 col=vec4(min(u_light[7].xyz*lights(nrm),1.0),u_light[7].w); v_uv=a_tex+u_uvoff.xy;\n" FINISH;
 static const char fs[] =
     "in vec4 v_col; in vec2 v_uv; in vec2 v_fog; uniform sampler2D u_tex; uniform sampler2D u_fogtex; uniform vec4 u_ref; out vec4 o;\n"
     "void main(){ vec4 c=v_col;\n"
@@ -44,7 +63,7 @@ static const char fs[] =
     " o=c; }\n";
 
 static struct {
-    GLuint prog[2][2][3][6], fogtex, vao_mesh, vao_clip, vbo, ibo, quads, order, fbo, col, depth;
+    GLuint frame[512], nframe, prog[4][2][3][6], fogtex, vao_mesh, vao_clip, vao_lit, vao_skin, vbo, ibo, quads, order, fbo, col, depth;
     NvVertex *verts;
     uint32_t nverts;
     float fogscale;
@@ -115,7 +134,7 @@ static void draw_elements(const NvState *s, int vs, GLsizei n)
 
 bool nv_gpu_init(void)
 {
-    for (int v = 0; v < 2; v++) {
+    for (int v = 0; v < 4; v++) {
         for (int t = 0; t < 2; t++) {
             for (int i = 0; i < 18; i++) {
                 char head[160];
@@ -124,7 +143,7 @@ bool nv_gpu_init(void)
                              "#version 330 core\n#define TEX %d\n#define TEST %d\n#define FOG %d\n#define ASCOL %d\n#define FOGCOL %d\n",
                              t, k, f == 3 ? 0 : f % 3, f == 3, f > 3);
                 GLuint p = g.prog[v][t][k][f] = glCreateProgram();
-                glAttachShader(p, shader(GL_VERTEX_SHADER, v ? vs_clip : vs_mesh, ""));
+                glAttachShader(p, shader(GL_VERTEX_SHADER, v == 3 ? vs_skin : v == 2 ? vs_lit : v ? vs_clip : vs_mesh, ""));
                 glAttachShader(p, shader(GL_FRAGMENT_SHADER, head, fs));
                 glLinkProgram(p);
             }
@@ -133,6 +152,8 @@ bool nv_gpu_init(void)
     glGenTextures(1, &g.fogtex);
     glGenVertexArrays(1, &g.vao_mesh);
     glGenVertexArrays(1, &g.vao_clip);
+    glGenVertexArrays(1, &g.vao_lit);
+    glGenVertexArrays(1, &g.vao_skin);
     glGenBuffers(1, &g.vbo);
     glGenBuffers(1, &g.ibo);
     glGenBuffers(1, &g.quads);
@@ -261,6 +282,17 @@ NvVertex *nv_gpu_verts(uint32_t n)
     return g.verts + g.nverts - n;
 }
 
+void nv_gpu_verts_used(const NvVertex *v, uint32_t used)
+{
+    g.nverts = (uint32_t)(v + used - g.verts);
+}
+
+uint32_t nv_gpu_room(size_t size)
+{
+    (void)size;
+    return SDL_min(FRAME_VERTS - g.nverts, 64000u);
+}
+
 unsigned nv_gpu_frame_indices(const uint32_t *idx, uint32_t n)
 {
     glBindVertexArray(0);
@@ -330,6 +362,68 @@ void nv_gpu_draw_mesh(const NvState *s, const float lv[16], const float uvoff[2]
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(NwVifVertex), (void *)offsetof(NwVifVertex, col));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx);
     draw_elements(s, 0, (GLsizei)nidx);
+}
+
+bool nv_gpu_lights(void)
+{
+    return SDL_getenv("NV_CPU") == NULL;
+}
+
+unsigned nv_gpu_frame_data(const void *data, size_t size)
+{
+    if (!g.frame[0]) {
+        glGenBuffers(512, g.frame);
+    }
+    GLuint b = g.frame[g.nframe++ % 512];
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, b);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)size, data, GL_STREAM_DRAW);
+    return b;
+}
+
+static void light(GLuint p, const NvLight *l, const float *lv, const float *uvoff)
+{
+    glUniformMatrix4fv(glGetUniformLocation(p, "u_lv"), 1, GL_FALSE, lv);
+    glUniform4f(glGetUniformLocation(p, "u_uvoff"), uvoff[0], uvoff[1], 0, 0);
+    glUniform4fv(glGetUniformLocation(p, "u_light"), 9, l->dir[0]);
+}
+
+void nv_gpu_draw_lit(const NvState *s, const NvLight *l, const float lv[16], const float uvoff[2], unsigned verts,
+                     unsigned idx, uint32_t nidx)
+{
+    light(state(s, 2), l, lv, uvoff);
+    glBindVertexArray(g.vao_lit);
+    glBindBuffer(GL_ARRAY_BUFFER, verts);
+    for (GLuint i = 0; i < 3; i++) {
+        glEnableVertexAttribArray(i);
+    }
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(NwVifVertex), (void *)offsetof(NwVifVertex, pos));
+    glVertexAttribPointer(1, 4, GL_SHORT, GL_FALSE, sizeof(NwVifVertex), (void *)offsetof(NwVifVertex, tex));
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(NwVifVertex), (void *)offsetof(NwVifVertex, col));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx);
+    draw_elements(s, 2, (GLsizei)nidx);
+}
+
+void nv_gpu_draw_skin(const NvState *s, const NvLight *l, const float lv[16], const float uvoff[2], unsigned pos,
+                      unsigned verts, unsigned joints, unsigned idx, uint32_t nidx)
+{
+    light(state(s, 3), l, lv, uvoff);
+    static void (SDLCALL *base)(GLenum, GLuint, GLuint);
+    base = base ? base : (void (SDLCALL *)(GLenum, GLuint, GLuint))SDL_GL_GetProcAddress("glBindBufferBase");
+    base(0x8A11, 0, joints); /* GL_UNIFORM_BUFFER */
+    glBindVertexArray(g.vao_skin);
+    for (GLuint i = 0; i < 5; i++) {
+        glEnableVertexAttribArray(i);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, pos);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 12, NULL);
+    glBindBuffer(GL_ARRAY_BUFFER, verts);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(NvSkinVertex), (void *)offsetof(NvSkinVertex, nrm));
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(NvSkinVertex), (void *)offsetof(NvSkinVertex, uv));
+    glVertexAttribPointer(3, 4, GL_UNSIGNED_SHORT, GL_FALSE, sizeof(NvSkinVertex), (void *)offsetof(NvSkinVertex, weight));
+    glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(NvSkinVertex), (void *)offsetof(NvSkinVertex, joint));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx);
+    draw_elements(s, 3, (GLsizei)nidx);
 }
 
 void nv_gpu_draw(const NvState *s, const NvVertex *v, uint32_t n, unsigned idx, uint32_t nidx)

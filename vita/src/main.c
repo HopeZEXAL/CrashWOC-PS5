@@ -46,6 +46,7 @@ unsigned int sceUserMainThreadStackSize = 1024 * 1024;
 
 int nw_game_main(int argc, char **argv);
 extern int LANGUAGEOPTION;
+extern int GlobalTimer; /* a gtimer_s, whose first member counts the game's steps */
 void BGLoadLevel(void);
 
 static char nw_vt_arg0[] = "cdrom0:\\SLES_503.86;1";
@@ -324,6 +325,7 @@ static void nw_vt_graphics(void)
 static void nw_vt_measure(bool drawn)
 {
     static uint64_t since, edges;
+    static unsigned steps;
     static unsigned frames, seconds;
     static uint32_t cpu, wait, slowest;
     static uint64_t parts[NV_TIMES];
@@ -349,8 +351,8 @@ static void nw_vt_measure(bool drawn)
     double secs = (double)(now - since) / 1e9;
     uint64_t e = nw_game_edges();
     char text[128];
-    SDL_snprintf(text, sizeof(text), "%.0f FPS  draw %.1f  wait %.1f  %u draws %uk tris  %dp",
-                 frames / secs, frames ? cpu / 1000.0 / frames : 0.0, frames ? wait / 1000.0 / frames : 0.0, (unsigned)draws, (unsigned)(tris / 1000), nv_gxm_height());
+    SDL_snprintf(text, sizeof(text), "%.0f FPS  speed %.0f%%  draw %.1f  wait %.1f  %u draws %uk tris  %dp",
+                 frames / secs, ((unsigned)GlobalTimer - steps) / secs / 0.6, frames ? cpu / 1000.0 / frames : 0.0, frames ? wait / 1000.0 / frames : 0.0, (unsigned)draws, (unsigned)(tris / 1000), nv_gxm_height());
     nv_overlay_text(text);
     if (since && ++seconds % 10 == 0) {
         struct mallinfo mem = mallinfo();
@@ -367,6 +369,7 @@ static void nw_vt_measure(bool drawn)
     }
     since = now;
     edges = e;
+    steps = (unsigned)GlobalTimer;
     frames = 0;
     cpu = wait = 0;
 }
@@ -421,6 +424,7 @@ int main(void)
         nw_vt_fail("No sound thread.", SDL_GetError());
     }
     nw_stub_set_continue(true);
+    nw_cloud_packed = true;
     nw_game_on_swap(nw_vt_swap);
     if (!nw_game_start(nw_game_main, 1, nw_vt_argv)) {
         nw_vt_fail("No game thread.", SDL_GetError());

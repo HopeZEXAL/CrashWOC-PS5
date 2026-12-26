@@ -10,6 +10,8 @@
 
 extern struct rndrstream_s *clouds_rs;
 
+bool nw_cloud_packed;
+
 /* Folded into +-rng as clouds.vsm does: past rng (by one unit of its 1e6 scale) by 2 * rng. */
 static f32 nw_cloud_fold(f32 d, f32 rng)
 {
@@ -43,6 +45,29 @@ void cloudRender(struct nuvec_s *pos, struct nuvec_s *off, f32 size, f32 rng, s3
         memcpy(q[k].col, rgba, 4);
     }
     int n = maxc > 0 ? maxc : 0;
+    if (nw_cloud_packed && n) {
+        /* The first vertex says how, the flakes follow as they are, 8 bytes each; the first one's fourth is
+         * their number. */
+        NwCmd *c = nw_rndr_verts(rs, NW_VERTS_CLOUD, 1 + ((uint32_t)n * 8 + sizeof(*v) - 1) / (uint32_t)sizeof(*v), &v);
+        memcpy(c->local, identity, sizeof(identity));
+        v->pos[0] = pos->x;
+        v->pos[1] = pos->y;
+        v->pos[2] = pos->z;
+        v->pos[3] = rng;
+        v->tex[0] = wx;
+        v->tex[1] = wy;
+        v->tex[2] = wz;
+        v->tex[3] = size;
+        memcpy(v->col, rgba, 4);
+        int16_t (*flake)[4] = (int16_t (*)[4])(void *)(v + 1);
+        for (int i = 0; i < n; i++) {
+            flake[i][0] = cl[i].x;
+            flake[i][1] = cl[i].y;
+            flake[i][2] = cl[i].z;
+            flake[i][3] = (int16_t)(i ? 0 : n);
+        }
+        return;
+    }
     NwCmd *c = nw_rndr_verts(rs, NW_VERTS_SPRITE, (uint32_t)n * 6, &v);
     memcpy(c->local, identity, sizeof(identity));
     for (int i = 0; i < n; i++) {

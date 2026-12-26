@@ -230,7 +230,9 @@ uint64_t nw_game_yield(bool wait_edge)
     }
     uint64_t edges = nw_clock_edges(&nw_game.clock);
     if (wait_edge) {
+        uint64_t start = SDL_GetTicksNS();
         edges = nw_clock_wait(&nw_game.clock, edges, -1);
+        nw_game_wait_ns += SDL_GetTicksNS() - start;
         if (SDL_GetAtomicInt(&nw_game.stop)) {
             nw_game_park(NW_GAME_PARKED);
         }

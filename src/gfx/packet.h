@@ -35,6 +35,7 @@ typedef struct NwGpuSkin {
     NwVifSkin skin;
     unsigned int vao, vbo, ibo;
     unsigned int deltas, delta_tex;
+    void *vita; /* vita/src/render.c's */
 } NwGpuSkin;
 
 /* The back or front buffer or a target's GS address (0: none), tw x th a power of two. */
@@ -97,8 +98,11 @@ typedef struct NwZClut {
 typedef enum NwVertsMode {
     NW_VERTS_GS,   /* GS coordinates (x, y 12.4, z), s and t x4096, unlit: a DIRECT GIF packet's */
     NW_VERTS_TRIS, /* points under the local matrix, s and t x4096, through the command's program */
+    NW_VERTS_CLOUD,  /* clouds.vsm's points, when nw_cloud_packed (src/port/cloudfx.c): vita/src/render.c alone draws it */
     NW_VERTS_SPRITE, /* points under the local matrix, each corner moved by tex.zw GS units before the divide */
 } NwVertsMode;
+
+extern bool nw_cloud_packed; /* set before the game starts */
 
 /* NuRndrSetViewMtx's world-to-GS matrix, XYOFFSET and SCISSOR. */
 typedef struct NwView {

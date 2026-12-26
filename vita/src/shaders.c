@@ -30,9 +30,51 @@ static const char nv_vs_clip_body[] =
     "    float4 p = aPos;\n"
     "    vUv = aTex;\n";
 
+/* uLight: x, y and z of the three lights' directions, the ambient light, their three colours, the material's colour, and how
+ * much of the vertex colour stays as it is and is lit. */
+static const char nv_vs_lights[] =
+    "float3 lights(float3 n, uniform float4 uLight[9])\n"
+    "{\n"
+    "    float3 d = max(uLight[0].xyz * n.x + uLight[1].xyz * n.y + uLight[2].xyz * n.z, float3(0.0f, 0.0f, 0.0f));\n"
+    "    return uLight[3].xyz + uLight[4].xyz * d.x + uLight[5].xyz * d.y + uLight[6].xyz * d.z;\n"
+    "}\n";
+
+static const char nv_vs_lit[] =
+    "void main(float4 aPos, float4 aTex, float4 aCol,\n"
+    "    uniform float4 uLv[4], uniform float4 uLight[9], uniform float4 uMisc, uniform float4 uScale,\n";
+static const char nv_vs_lit_body[] =
+    "    float4 p = uLv[0] * aPos.x + uLv[1] * aPos.y + uLv[2] * aPos.z + uLv[3];\n"
+    "    float3 lit = lights(float3(aPos.w, aTex.z * (1.0f / 4096.0f), aTex.w * (1.0f / 4096.0f)), uLight);\n"
+    "    float3 rgb = aCol.xyz * uLight[8].x + aCol.xyz * lit * uLight[8].y + uLight[7].xyz * lit;\n"
+    "    float4 col = float4(min(rgb, float3(1.0f, 1.0f, 1.0f)), aCol.w);\n"
+    "    vUv = (aTex.xy + uMisc.xy) * (1.0f / 4096.0f);\n";
+
+/* The weights need not add up to one; the normal turns under one joint. */
+static const char nv_vs_skin[] =
+    "void main(float3 aPos, float3 aNrm, float2 aTex, float4 aWeight, float4 aJoint,\n"
+    "    uniform float4 uJoint[192] : BUFFER[0],\n"
+    "    uniform float4 uLv[4], uniform float4 uLight[9], uniform float4 uMisc, uniform float4 uScale,\n";
+static const char nv_vs_skin_body[] =
+    "    float4 q = float4(aPos, 1.0f);\n"
+    "    float3 w = aWeight.xyz * (1.0f / 32768.0f);\n"
+    "    int a = int(aJoint.x) * 3;\n"
+    "    int b = int(aJoint.y) * 3;\n"
+    "    int c = int(aJoint.z) * 3;\n"
+    "    int n = int(aJoint.w) * 3;\n"
+    "    float3 s = float3(dot(uJoint[a], q), dot(uJoint[a + 1], q), dot(uJoint[a + 2], q)) * w.x\n"
+    "        + float3(dot(uJoint[b], q), dot(uJoint[b + 1], q), dot(uJoint[b + 2], q)) * w.y\n"
+    "        + float3(dot(uJoint[c], q), dot(uJoint[c + 1], q), dot(uJoint[c + 2], q)) * w.z;\n"
+    "    float3 nrm = float3(dot(uJoint[n].xyz, aNrm), dot(uJoint[n + 1].xyz, aNrm), dot(uJoint[n + 2].xyz, aNrm));\n"
+    "    float4 p = uLv[0] * s.x + uLv[1] * s.y + uLv[2] * s.z + uLv[3];\n"
+    "    float3 lit = lights(nrm, uLight);\n"
+    "    float4 col = float4(min(uLight[7].xyz * lit, float3(1.0f, 1.0f, 1.0f)), uLight[7].w);\n"
+    "    vUv = aTex + uMisc.xy;\n";
+
+static const char nv_vs_colour[] = "    float4 col = aCol;\n";
+
 static const char nv_vs_end[] =
     "    vPos = p;\n"
-    "    vCol = half4(aCol * uScale);\n"
+    "    vCol = half4(col * uScale);\n"
     "    vFog = float3((p.w - p.z) * uMisc.z, p.w * 0.25f, p.w);\n"
     "}\n";
 
@@ -160,9 +202,11 @@ static uint64_t nv_hash(const char *text)
 static void nv_source_of(int index, char *text, size_t size)
 {
     if (index < NV_VS_COUNT) {
-        bool mesh = index == NV_VS_MESH;
-        SDL_snprintf(text, size, "%s%s%s%s", mesh ? nv_vs_mesh : nv_vs_clip, nv_vs_out,
-                     mesh ? nv_vs_mesh_body : nv_vs_clip_body, nv_vs_end);
+        static const char *const heads[] = { nv_vs_mesh, nv_vs_clip, nv_vs_lit, nv_vs_skin };
+        static const char *const bodies[] = { nv_vs_mesh_body, nv_vs_clip_body, nv_vs_lit_body, nv_vs_skin_body };
+        bool lit = index >= NV_VS_NEEDED;
+        SDL_snprintf(text, size, "%s%s%s%s%s%s", lit ? nv_vs_lights : "", heads[index], nv_vs_out, bodies[index],
+                     lit ? "" : nv_vs_colour, nv_vs_end);
         return;
     }
     index -= NV_VS_COUNT;
@@ -202,6 +246,10 @@ bool nv_shaders_load(NvShaders *out, const char *dir, void (*progress)(int done,
             uint64_t start = SDL_GetTicks();
             program = nv_compile(text, i < NV_VS_COUNT ? SCE_SHACCCG_PROFILE_VP : SCE_SHACCCG_PROFILE_FP, &bytes, error,
                                  size);
+            if (!program && i >= NV_VS_NEEDED && i < NV_VS_COUNT) {
+                nw_log_warn(NW_LOG_GFX, "vertex program %d is left out: %s", i, error);
+                continue;
+            }
             if (!program) {
                 return false;
             }

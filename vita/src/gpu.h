@@ -59,11 +59,43 @@ void nv_gpu_end(void);
 void nv_gpu_fog(const uint8_t rgba[2][NV_FOG_SIZE][4], float zmax, bool coloured);
 /* This frame's vertices, NULL when the frame's memory is full; written, in order and not read, before they are drawn. */
 NvVertex *nv_gpu_verts(uint32_t n);
+/* Gives back the end of the last nv_gpu_verts: only used of it are. */
+void nv_gpu_verts_used(const NvVertex *v, uint32_t used);
+/* How many things of this size a frame still has room for, 64000 at most. */
+uint32_t nv_gpu_room(size_t size);
 /* This frame's copy of an index list, 0 when there is no memory. */
 unsigned nv_gpu_frame_indices(const uint32_t *idx, uint32_t n);
 /* NwVifVertex: position x lv, texcoords (tex + uvoff) / 4096. */
 void nv_gpu_draw_mesh(const NvState *s, const float lv[16], const float uvoff[2], unsigned verts, unsigned idx,
                       uint32_t nidx);
+/* The lights of a draw the GPU lights itself, in the object's space; colours in GS units / 255. */
+typedef struct NvLight {
+    float dir[3][4]; /* x, y, z of the three lights by column */
+    float ambient[4];
+    float col[3][4];
+    float diffuse[4];
+    float own[4]; /* LIT: how much of the vertex colour stays, how much is lit */
+} NvLight;
+
+/* A skin's vertex but for its position, which is in a buffer of its own (three floats). */
+typedef struct NvSkinVertex {
+    float nrm[3];
+    float uv[2];
+    uint16_t weight[4]; /* three, 32768 = 1.0 */
+    uint8_t joint[4];   /* theirs, and the normal's */
+} NvSkinVertex;
+
+#define NV_JOINTS 64
+/* Whether nv_gpu_draw_lit and _skin work. */
+bool nv_gpu_lights(void);
+/* This frame's copy of data; 0 when there is no memory. */
+unsigned nv_gpu_frame_data(const void *data, size_t size);
+/* NwVifVertex with its normal. uvoff in 1 / 4096. */
+void nv_gpu_draw_lit(const NvState *s, const NvLight *l, const float lv[16], const float uvoff[2], unsigned verts,
+                     unsigned idx, uint32_t nidx);
+/* joints: NV_JOINTS x 3 rows (x, y, z of p x joint) of four floats, for column vectors. uvoff in whole textures. */
+void nv_gpu_draw_skin(const NvState *s, const NvLight *l, const float lv[16], const float uvoff[2], unsigned pos,
+                      unsigned verts, unsigned joints, unsigned idx, uint32_t nidx);
 /* NV_ORDER: triangles in the vertices' order; NV_QUADS: four corners each, 0 1 2 1 3 2. */
 #define NV_ORDER 0u
 #define NV_QUADS 1u

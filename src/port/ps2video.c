@@ -323,6 +323,21 @@ static int nw_frame_count;         /* NuPs2FrameCount */
 static unsigned int nw_swap_time;  /* NuPs2SwapTime */
 static int nw_iop_initialised;
 
+/* What the game's thread did from one swap to the next, waits left out, in H-lines. The game asks its timer bars whether
+ * a frame of one step would keep up, and then drops the steps it owes; they end before the swap, whose work is the
+ * port's own and too much to leave out on a slow host: the game would run slow instead of skipping frames. */
+static int nw_busy_lines;
+
+static void nw_busy_measure(void)
+{
+    static uint64_t last, last_waited;
+    uint64_t now = nw_game_time_ns(), waited = nw_game_waited();
+    uint64_t took = now - last, idle = waited - last_waited;
+    nw_busy_lines = (int)SDL_min((took > idle ? took - idle : 0) / nw_hz_line_ns(), 0xFFFF);
+    last = now;
+    last_waited = waited;
+}
+
 /* Timer bars: per slot, the H-lines between tbslotBegin and tbslotEnd, double-buffered. */
 typedef struct TbSet {
     int values[16][2];
@@ -371,7 +386,8 @@ int tbslotLastValue(TbSet *set, int slot)
 {
     set = set ? set : nw_tb_main_set;
     slot &= 0xF;
-    return set->values[slot][set->current[slot]];
+    int value = set->values[slot][set->current[slot]];
+    return set == nw_tb_main_set && slot == 0 ? SDL_max(value, nw_busy_lines) : value;
 }
 
 void tbslotBeginFn(TbSet *set, int slot)
@@ -535,6 +551,7 @@ int NuPs2ScreenSwap(int vsync)
     if (!nw_in_vblank) {
         tbslotEndFn(0, 0);
     }
+    nw_busy_measure();
     unsigned int swap_elapsed = nw_t1_count() - nw_swap_time;
     if (swap_elapsed > 0xFFFF) {
         swap_elapsed += 0xFFFF;

@@ -61,9 +61,11 @@ static struct {
     const NvShaders *shaders;
     SceGxmShaderPatcherId fs_id[NV_FS_COUNT];
     SceGxmVertexProgram *vs[NV_VS_COUNT];
-    const SceGxmProgramParameter *lv, *misc[NV_VS_COUNT], *scale[NV_VS_COUNT];
+    const SceGxmProgramParameter *lv[NV_VS_COUNT], *light[NV_VS_COUNT], *misc[NV_VS_COUNT], *scale[NV_VS_COUNT], *joint;
+    bool lights;
     NvProgram programs[256];
     uint32_t nprograms;
+    uint16_t find[512]; /* programs by their key's hash, 1 more; 0 none */
     SceGxmTexture fog;
     float fog_scale;
     bool fog_coloured;
@@ -146,34 +148,57 @@ static const SceGxmProgramParameter *nv_parameter(const SceGxmProgram *p, const 
     return sceGxmProgramFindParameterByName(p, name);
 }
 
+typedef struct NvAttribute {
+    const char *name;
+    uint8_t stream, offset, format, components;
+} NvAttribute;
+
 static bool nv_vertex_program(int which)
 {
+    static const NvAttribute attributes[NV_VS_COUNT][5] = {
+        [NV_VS_MESH] = { { NV_NAME_POS, 0, offsetof(NwVifVertex, pos), SCE_GXM_ATTRIBUTE_FORMAT_F32, 3 },
+                         { NV_NAME_TEX, 0, offsetof(NwVifVertex, tex), SCE_GXM_ATTRIBUTE_FORMAT_S16, 2 },
+                         { NV_NAME_COL, 0, offsetof(NwVifVertex, col), SCE_GXM_ATTRIBUTE_FORMAT_U8N, 4 } },
+        [NV_VS_CLIP] = { { NV_NAME_POS, 0, offsetof(NvVertex, pos), SCE_GXM_ATTRIBUTE_FORMAT_F32, NV_CLIP_COMPONENTS },
+                         { NV_NAME_TEX, 0, offsetof(NvVertex, uv), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2 },
+                         { NV_NAME_COL, 0, offsetof(NvVertex, col), SCE_GXM_ATTRIBUTE_FORMAT_U8N, 4 } },
+        [NV_VS_LIT] = { { "aPos", 0, offsetof(NwVifVertex, pos), SCE_GXM_ATTRIBUTE_FORMAT_F32, 4 },
+                        { "aTex", 0, offsetof(NwVifVertex, tex), SCE_GXM_ATTRIBUTE_FORMAT_S16, 4 },
+                        { "aCol", 0, offsetof(NwVifVertex, col), SCE_GXM_ATTRIBUTE_FORMAT_U8N, 4 } },
+        [NV_VS_SKIN] = { { "aPos", 0, 0, SCE_GXM_ATTRIBUTE_FORMAT_F32, 3 },
+                         { "aNrm", 1, offsetof(NvSkinVertex, nrm), SCE_GXM_ATTRIBUTE_FORMAT_F32, 3 },
+                         { "aTex", 1, offsetof(NvSkinVertex, uv), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2 },
+                         { "aWeight", 1, offsetof(NvSkinVertex, weight), SCE_GXM_ATTRIBUTE_FORMAT_U16, 4 },
+                         { "aJoint", 1, offsetof(NvSkinVertex, joint), SCE_GXM_ATTRIBUTE_FORMAT_U8, 4 } },
+    };
+    static const uint16_t strides[NV_VS_COUNT] = { sizeof(NwVifVertex), sizeof(NvVertex), sizeof(NwVifVertex),
+                                                   3 * sizeof(float) };
     const SceGxmProgram *p = g.shaders->vs[which];
-    SceGxmShaderPatcherId id;
-    const SceGxmProgramParameter *pos = nv_parameter(p, NV_NAME_POS), *tex = nv_parameter(p, NV_NAME_TEX),
-                                 *col = nv_parameter(p, NV_NAME_COL);
-    if (!pos || !tex || !col) {
-        nw_log_error(NW_LOG_GFX, "vertex program %d has not all its attributes", which);
+    if (!p) {
         return false;
     }
-    bool mesh = which == NV_VS_MESH;
-    SceGxmVertexAttribute a[3] = {
-        { 0, mesh ? offsetof(NwVifVertex, pos) : offsetof(NvVertex, pos), SCE_GXM_ATTRIBUTE_FORMAT_F32,
-          mesh ? 3 : NV_CLIP_COMPONENTS, (uint16_t)sceGxmProgramParameterGetResourceIndex(pos) },
-        { 0, mesh ? offsetof(NwVifVertex, tex) : offsetof(NvVertex, uv),
-          mesh ? SCE_GXM_ATTRIBUTE_FORMAT_S16 : SCE_GXM_ATTRIBUTE_FORMAT_F32, 2,
-          (uint16_t)sceGxmProgramParameterGetResourceIndex(tex) },
-        { 0, mesh ? offsetof(NwVifVertex, col) : offsetof(NvVertex, col), SCE_GXM_ATTRIBUTE_FORMAT_U8N, 4,
-          (uint16_t)sceGxmProgramParameterGetResourceIndex(col) },
-    };
-    SceGxmVertexStream stream = { mesh ? sizeof(NwVifVertex) : sizeof(NvVertex), SCE_GXM_INDEX_SOURCE_INDEX_16BIT };
+    SceGxmVertexAttribute a[5];
+    unsigned n = 0;
+    for (; n < 5 && attributes[which][n].name; n++) {
+        const NvAttribute *from = &attributes[which][n];
+        const SceGxmProgramParameter *param = nv_parameter(p, from->name);
+        if (!param) {
+            nw_log_error(NW_LOG_GFX, "vertex program %d has no %s", which, from->name);
+            return false;
+        }
+        a[n] = (SceGxmVertexAttribute){ from->stream, from->offset, from->format, from->components,
+                                        (uint16_t)sceGxmProgramParameterGetResourceIndex(param) };
+    }
+    const SceGxmVertexStream streams[2] = { { strides[which], SCE_GXM_INDEX_SOURCE_INDEX_16BIT },
+                                            { sizeof(NvSkinVertex), SCE_GXM_INDEX_SOURCE_INDEX_16BIT } };
+    SceGxmShaderPatcherId id;
     NV_TRY(sceGxmShaderPatcherRegisterProgram(g.patcher, p, &id));
-    NV_TRY(sceGxmShaderPatcherCreateVertexProgram(g.patcher, id, a, 3, &stream, 1, &g.vs[which]));
+    NV_TRY(sceGxmShaderPatcherCreateVertexProgram(g.patcher, id, a, n, streams, which == NV_VS_SKIN ? 2 : 1, &g.vs[which]));
     g.misc[which] = nv_parameter(p, "uMisc");
     g.scale[which] = nv_parameter(p, "uScale");
-    if (mesh) {
-        g.lv = nv_parameter(p, NV_NAME_LV);
-    }
+    g.lv[which] = nv_parameter(p, NV_NAME_LV);
+    g.light[which] = nv_parameter(p, "uLight");
+    g.joint = which == NV_VS_SKIN ? nv_parameter(p, "uJoint") : g.joint;
     return true;
 }
 
@@ -257,9 +282,18 @@ bool nv_gxm_init(const NvShaders *shaders)
     }
     NV_TRY(sceGxmShaderPatcherCreate(&pp, &g.patcher));
     for (int i = 0; i < NV_VS_COUNT; i++) {
-        if (!nv_vertex_program(i)) {
+        bool ok = nv_vertex_program(i);
+        if (!ok && i < NV_VS_NEEDED) {
             return false;
         }
+        g.lights = i < NV_VS_NEEDED || (g.lights && ok);
+    }
+    if (g.lights) {
+        const unsigned at = sceGxmProgramParameterGetContainerIndex(g.joint);
+        nw_log_info(NW_LOG_GFX, "characters and lights: the GPU's (joints in buffer %u)", at);
+        g.lights = at < SCE_GXM_MAX_UNIFORM_BUFFERS;
+    } else {
+        nw_log_info(NW_LOG_GFX, "characters and lights: the CPU's");
     }
 
     for (int i = 0; i < NV_FRAMES; i++) {
@@ -504,6 +538,17 @@ NvVertex *nv_gpu_verts(uint32_t n)
     return n <= NV_MAX_VERTS ? nv_frame_alloc(n * (uint32_t)sizeof(NvVertex)) : NULL;
 }
 
+void nv_gpu_verts_used(const NvVertex *v, uint32_t used)
+{
+    g.used = (uint32_t)((const uint8_t *)(v + used) - g.work);
+}
+
+uint32_t nv_gpu_room(size_t size)
+{
+    const uint32_t at = (g.used + 63) & ~63u;
+    return at >= NV_FRAME_BYTES - 64 ? 0 : SDL_min((NV_FRAME_BYTES - 64 - at) / (uint32_t)size, NV_MAX_VERTS);
+}
+
 unsigned nv_gpu_frame_indices(const uint32_t *idx, uint32_t n)
 {
     uint16_t *mem = nv_frame_alloc(n * 2);
@@ -605,19 +650,22 @@ static const NvProgram *nv_program(const NvState *s, int vs)
                                                         : NV_FX_NONE;
     int fs = NV_FS(s->tex != 0, s->test, fx);
     uint32_t blend = !s->blend ? 0 : s->twice ? 1 : 2u + s->mode.op + s->mode.src * 4u + s->mode.dst * 32u;
-    uint32_t key = 1u | (uint32_t)vs << 1 | (uint32_t)fs << 2 | (uint32_t)s->alpha_write << 9 | blend << 10;
+    uint32_t key = 1u | (uint32_t)vs << 1 | (uint32_t)fs << 3 | (uint32_t)s->alpha_write << 10 | blend << 11;
     if (g.now_fs && g.now_fs->key == key) {
         return g.now_fs;
     }
-    for (uint32_t i = 0; i < g.nprograms; i++) {
-        if (g.programs[i].key == key) {
-            return g.programs[i].program ? &g.programs[i] : NULL;
+    uint32_t slot = key * 0x9E3779B1u >> 23;
+    for (; g.find[slot]; slot = (slot + 1) & 511u) {
+        const NvProgram *had = &g.programs[g.find[slot] - 1];
+        if (had->key == key) {
+            return had->program ? had : NULL;
         }
     }
     if (g.nprograms == SDL_arraysize(g.programs)) {
         return NULL;
     }
     NvProgram *p = &g.programs[g.nprograms++];
+    g.find[slot] = (uint16_t)g.nprograms;
     SceGxmBlendInfo info = {
         .colorMask = s->alpha_write ? SCE_GXM_COLOR_MASK_ALL
                                     : SCE_GXM_COLOR_MASK_R | SCE_GXM_COLOR_MASK_G | SCE_GXM_COLOR_MASK_B,
@@ -732,7 +780,7 @@ static void nv_uniform(void *buffer, const SceGxmProgramParameter *p, const floa
     }
 }
 
-static void nv_uniforms(const NvState *s, int vs, const float *lv, const float *uvoff)
+static void nv_uniforms(const NvState *s, int vs, const NvLight *light, const float *lv, const float *uvoff)
 {
     void *u = NULL;
     if (sceGxmReserveVertexDefaultUniformBuffer(g.context, &u) < 0) {
@@ -740,7 +788,10 @@ static void nv_uniforms(const NvState *s, int vs, const float *lv, const float *
     }
     const float misc[4] = { uvoff ? uvoff[0] : 0.0f, uvoff ? uvoff[1] : 0.0f, g.fog_scale, 0.0f };
     if (lv) {
-        nv_uniform(u, g.lv, lv, 4);
+        nv_uniform(u, g.lv[vs], lv, 4);
+    }
+    if (light) {
+        nv_uniform(u, g.light[vs], light->dir[0], sizeof(*light) / 16);
     }
     nv_uniform(u, g.misc[vs], misc, 1);
     nv_uniform(u, g.scale[vs], s->scale, 1);
@@ -753,9 +804,51 @@ void nv_gpu_draw_mesh(const NvState *s, const float lv[16], const float uvoff[2]
     if (!nv_state(s, NV_VS_MESH)) {
         return;
     }
-    nv_uniforms(s, NV_VS_MESH, lv, uvoff);
+    nv_uniforms(s, NV_VS_MESH, NULL, lv, uvoff);
     nv_frame_push();
     sceGxmSetVertexStream(g.context, 0, (const void *)(uintptr_t)verts);
+    sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, (const void *)(uintptr_t)idx, nidx);
+}
+
+bool nv_gpu_lights(void)
+{
+    return g.lights;
+}
+
+unsigned nv_gpu_frame_data(const void *data, size_t size)
+{
+    void *mem = nv_frame_alloc((uint32_t)size);
+    if (!mem) {
+        return 0;
+    }
+    memcpy(mem, data, size);
+    return (unsigned)(uintptr_t)nv_frame_gpu(mem);
+}
+
+void nv_gpu_draw_lit(const NvState *s, const NvLight *l, const float lv[16], const float uvoff[2], unsigned verts,
+                     unsigned idx, uint32_t nidx)
+{
+    if (!nv_state(s, NV_VS_LIT)) {
+        return;
+    }
+    nv_uniforms(s, NV_VS_LIT, l, lv, uvoff);
+    nv_frame_push();
+    sceGxmSetVertexStream(g.context, 0, (const void *)(uintptr_t)verts);
+    sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, (const void *)(uintptr_t)idx, nidx);
+}
+
+void nv_gpu_draw_skin(const NvState *s, const NvLight *l, const float lv[16], const float uvoff[2], unsigned pos,
+                      unsigned verts, unsigned joints, unsigned idx, uint32_t nidx)
+{
+    if (!nv_state(s, NV_VS_SKIN)) {
+        return;
+    }
+    nv_uniforms(s, NV_VS_SKIN, l, lv, uvoff);
+    nv_frame_push();
+    sceGxmSetVertexUniformBuffer(g.context, sceGxmProgramParameterGetContainerIndex(g.joint),
+                                 (const void *)(uintptr_t)joints);
+    sceGxmSetVertexStream(g.context, 0, (const void *)(uintptr_t)pos);
+    sceGxmSetVertexStream(g.context, 1, (const void *)(uintptr_t)verts);
     sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, (const void *)(uintptr_t)idx, nidx);
 }
 
@@ -766,7 +859,7 @@ void nv_gpu_draw(const NvState *s, const NvVertex *v, uint32_t n, unsigned idx, 
         return;
     }
     nv_test_clip(v, n);
-    nv_uniforms(s, NV_VS_CLIP, NULL, NULL);
+    nv_uniforms(s, NV_VS_CLIP, NULL, NULL, NULL);
     nv_frame_push();
     sceGxmSetVertexStream(g.context, 0, nv_frame_gpu(v));
     sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16,

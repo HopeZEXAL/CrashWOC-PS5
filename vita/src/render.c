@@ -34,6 +34,12 @@ static struct {
         const NwGpuTex *tex, *clut;
         unsigned gpu;
     } recoloured[32]; /* textures under another's palette (the character shadows) */
+    uint32_t view; /* whose screen it is */
+    float screen[16];
+    struct {
+        uint32_t first, count;
+        unsigned gpu;
+    } palette; /* the joints the GPU got last */
     NvStats stats;
 } nv = { .width = 640, .height = 256, .back = true };
 
@@ -105,6 +111,8 @@ static unsigned nv_recoloured(const NwGpuTex *t, const NwGpuTex *clut)
     return nv.recoloured[slot].gpu = nv_gpu_texture(&t->tex, &clut->tex);
 }
 
+static void nv_skin_free(NwGpuSkin *sk);
+
 static void nv_job(const NwGpuJob *job)
 {
     NwGpuMesh *m = job->obj;
@@ -141,6 +149,7 @@ static void nv_job(const NwGpuJob *job)
         SDL_free(t);
         break;
     case NW_GPU_FREE_SKIN:
+        nv_skin_free(sk);
         nv_gpu_buffer_free(sk->ibo);
         nw_vif_skin_free(&sk->skin);
         SDL_free(sk);
@@ -500,11 +509,42 @@ static void nv_vertex(const NvLit *l, NvVertex *to, const float pos[4], const fl
     *to = vertex;
 }
 
+/* The view's matrix to clip space, which most draws share. */
+static const float *nv_view(uint32_t view)
+{
+    if (nv.view != view) {
+        nv.view = view;
+        nv_screen(&nv.p->views[view], nv.screen);
+    }
+    return nv.screen;
+}
+
+/* nw_vu_program and nw_vu_skin_program go by the name; the packages stay where they are. */
+static NwVuProgram nv_program_of(const NwVuProg *mpg, bool skin)
+{
+    static struct {
+        const NwVuProg *mpg;
+        NwVuProgram program[2];
+    } known[32];
+    static uint32_t n;
+    for (uint32_t i = 0; i < n; i++) {
+        if (known[i].mpg == mpg) {
+            return known[i].program[skin];
+        }
+    }
+    const char *name = mpg ? mpg->name : NULL;
+    if (n < SDL_arraysize(known)) {
+        known[n].mpg = mpg;
+        known[n].program[0] = nw_vu_program(name);
+        known[n++].program[1] = nw_vu_skin_program(name);
+    }
+    return skin ? nw_vu_skin_program(name) : nw_vu_program(name);
+}
+
 static void nv_object(const NwCmd *c, NwVuProgram program, NwVuObject *o)
 {
-    float screen[16];
-    nv_screen(&nv.p->views[c->view], screen);
-    nw_vu1init(o, c->local, screen);
+    memset(o, 0, sizeof(*o));
+    nv_mul(o->lv, c->local, nv_view(c->view));
     if (c->light == NW_LIGHT_NONE) {
         return;
     }
@@ -539,6 +579,21 @@ static void nv_water_uv(const NwCmd *c, const NvMaterial *m, NvVertex *v, uint32
     }
 }
 
+static void nv_lights(NvLight *out, const NwVuObject *o, const float diffuse[4])
+{
+    memset(out, 0, sizeof(*out));
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 3; k++) {
+            out->dir[k][i] = o->lightdir[i][k];
+            out->col[i][k] = o->lightcol[i][k];
+        }
+        out->ambient[i] = o->ambient[i];
+    }
+    for (int k = 0; k < 4; k++) {
+        out->diffuse[k] = SDL_clamp(diffuse[k], 0.0f, 255.0f) / 255.0f;
+    }
+}
+
 static void nv_mesh(const NwCmd *c)
 {
     const NwGpuMesh *mesh = c->mesh;
@@ -546,7 +601,7 @@ static void nv_mesh(const NwCmd *c)
     if (!mesh || !mesh->vbo || !mesh->ibo) {
         return;
     }
-    NwVuProgram program = nw_vu_program(mpg ? mpg->name : NULL);
+    NwVuProgram program = nv_program_of(mpg, false);
     NvMaterial m = nv_material(c);
     NvLit l = { .program = program, .m = &m };
     if (mesh->mesh.uvrow) {
@@ -563,12 +618,31 @@ static void nv_mesh(const NwCmd *c)
             return;
         }
     }
-    nv_object(c, program, &l.o);
     if (program == NW_VU_TRICU && !m.surf) {
+        NvState s[2];
+        float lv[16];
+        nv_mul(lv, c->local, nv_view(c->view));
+        uint32_t passes = nv_states(c, &m, nv_mesh_alpha(mesh), s);
+        for (uint32_t k = 0; k < passes; k++) {
+            nv_gpu_draw_mesh(&s[k], lv, l.row, mesh->vbo, ibo, nidx);
+            nv.stats.draws++;
+            nv.stats.tris += nidx / 3;
+        }
+        return;
+    }
+    nv_object(c, program, &l.o);
+    if ((program == NW_VU_TRIC || program == NW_VU_TRICDV) && !m.surf && nv_gpu_lights()) {
+        NvLight light;
+        const bool all = program == NW_VU_TRICDV; /* the light is over the vertex colour, not added to it */
+        const float zero[4] = { 0 }, offset[2] = { l.row[0] + (all ? m.uvoff[0] * 4096.0f : 0.0f),
+                                                   l.row[1] + (all ? m.uvoff[1] * 4096.0f : 0.0f) };
+        nv_lights(&light, &l.o, all ? zero : m.diffuse);
+        light.own[0] = all ? 0.0f : 1.0f;
+        light.own[1] = all ? 1.0f : 0.0f;
         NvState s[2];
         uint32_t passes = nv_states(c, &m, nv_mesh_alpha(mesh), s);
         for (uint32_t k = 0; k < passes; k++) {
-            nv_gpu_draw_mesh(&s[k], l.o.lv, l.row, mesh->vbo, ibo, nidx);
+            nv_gpu_draw_lit(&s[k], &light, l.o.lv, offset, mesh->vbo, ibo, nidx);
             nv.stats.draws++;
             nv.stats.tris += nidx / 3;
         }
@@ -596,16 +670,200 @@ static void nv_mesh(const NwCmd *c)
     nv_draw(c, &m, alpha, v, mesh->mesh.nverts, ibo, nidx);
 }
 
+/* What a skin needs besides itself: its vertices for the GPU, and its blend shapes one by one. The game's data has the
+ * shapes by vertex, a dozen each, of which a frame uses a few. */
+typedef struct NvDelta {
+    uint32_t vertex;
+    float d[3];
+} NvDelta;
+
+typedef struct NvSkin {
+    float (*base)[3], (*moved)[3];
+    NvDelta *deltas;
+    uint32_t *start; /* by shape, and the end */
+    uint32_t shapes;
+    float *weights;  /* moved is for these */
+    bool gpu;        /* three joints a vertex, NV_JOINTS in all */
+    unsigned pos, verts;
+} NvSkin;
+
+static void nv_skin_free(NwGpuSkin *sk)
+{
+    NvSkin *k = sk->vita;
+    if (k) {
+        nv_gpu_buffer_free(k->pos);
+        nv_gpu_buffer_free(k->verts);
+        SDL_free(k->base);
+        SDL_free(k->moved);
+        SDL_free(k->deltas);
+        SDL_free(k->start);
+        SDL_free(k->weights);
+        SDL_free(k);
+        sk->vita = NULL;
+    }
+}
+
+static NvSkin *nv_skin_make(NwGpuSkin *sk)
+{
+    const NwVifSkin *s = &sk->skin;
+    NvSkin *k = SDL_calloc(1, sizeof(*k));
+    if (!k) {
+        return NULL;
+    }
+    sk->vita = k;
+    for (uint32_t i = 0; i < s->ndeltas; i++) {
+        k->shapes = SDL_max(k->shapes, (uint32_t)s->deltas[i][3] + 1);
+    }
+    k->base = SDL_malloc((size_t)s->nverts * sizeof(*k->base));
+    k->moved = SDL_malloc((size_t)s->nverts * sizeof(*k->moved));
+    k->start = SDL_calloc(k->shapes + 2, sizeof(*k->start));
+    k->weights = SDL_calloc(k->shapes + 1, sizeof(*k->weights));
+    k->deltas = SDL_malloc(((size_t)s->ndeltas + 1) * sizeof(*k->deltas));
+    NvSkinVertex *out = SDL_malloc((size_t)s->nverts * sizeof(*out));
+    if (!k->base || !k->moved || !k->start || !k->weights || !k->deltas || !out) {
+        SDL_free(out);
+        nv_skin_free(sk);
+        return NULL;
+    }
+    k->gpu = true;
+    for (int pass = 0; pass < 2; pass++) { /* count, then place */
+        for (uint32_t i = 0; i < s->nverts; i++) {
+            const NwVifSkinVertex *v = &s->verts[i];
+            for (uint32_t j = 0; j < v->ndeltas; j++) {
+                const float *d = s->deltas[v->delta + j];
+                uint32_t shape = (uint32_t)d[3];
+                if (d[0] == 0.0f && d[1] == 0.0f && d[2] == 0.0f) {
+                    continue;
+                }
+                if (pass) {
+                    k->deltas[k->start[shape + 1]++] = (NvDelta){ i, { d[0], d[1], d[2] } };
+                } else {
+                    k->start[shape + 2]++;
+                }
+            }
+        }
+        for (uint32_t j = 2; !pass && j < k->shapes + 2; j++) {
+            k->start[j] += k->start[j - 1];
+        }
+    }
+    for (uint32_t i = 0; i < s->nverts; i++) {
+        const NwVifSkinVertex *v = &s->verts[i];
+        int n = 0;
+        memcpy(k->base[i], v->pos, sizeof(k->base[i]));
+        out[i] = (NvSkinVertex){ .nrm = { v->nrm[0], v->nrm[1], v->nrm[2] }, .uv = { v->uv[0], v->uv[1] } };
+        for (int j = 0; j < 8; j++) {
+            if (v->weight[j]) {
+                k->gpu &= n < 3 && v->joint[j] < NV_JOINTS;
+                if (n < 3) {
+                    out[i].weight[n] = v->weight[j];
+                    out[i].joint[n++] = v->joint[j];
+                }
+            }
+        }
+        k->gpu &= v->nrmjoint < NV_JOINTS;
+        out[i].joint[3] = v->nrmjoint;
+    }
+    memcpy(k->moved, k->base, (size_t)s->nverts * sizeof(*k->base));
+    if (k->gpu) {
+        k->pos = nv_gpu_buffer(k->base, (size_t)s->nverts * sizeof(*k->base));
+        k->verts = nv_gpu_buffer(out, (size_t)s->nverts * sizeof(*out));
+        k->gpu = k->pos && k->verts;
+    }
+    SDL_free(out);
+    return k;
+}
+
+/* The positions under the frame's blend shapes; the base when none is on. */
+static const float (*nv_skin_shape(NvSkin *k, uint32_t nverts, const float *weights, uint32_t n))[3]
+{
+    bool same = true, any = false;
+    for (uint32_t i = 0; i < k->shapes; i++) {
+        float w = i < n ? weights[i] : 0.0f;
+        same &= w == k->weights[i];
+        any |= w != 0.0f;
+        k->weights[i] = w;
+    }
+    if (!same && any) {
+        memcpy(k->moved, k->base, (size_t)nverts * sizeof(*k->base));
+        for (uint32_t i = 0; i < k->shapes; i++) {
+            const float w = k->weights[i];
+            for (uint32_t j = k->start[i]; w != 0.0f && j < k->start[i + 1]; j++) {
+                const NvDelta *d = &k->deltas[j];
+                __builtin_prefetch(d + 8);
+                float *to = k->moved[d->vertex];
+                to[0] += w * d->d[0];
+                to[1] += w * d->d[1];
+                to[2] += w * d->d[2];
+            }
+        }
+    }
+    return (const float (*)[3])(any ? k->moved : k->base);
+}
+
+/* The palette for the GPU: x, y and z of p x joint as rows to multiply p with. Parts of one body share theirs. */
+static unsigned nv_skin_palette(const NwCmd *c)
+{
+    static float rows[NV_JOINTS][3][4];
+    if (nv.palette.gpu && nv.palette.first == c->first && nv.palette.count == c->count) {
+        return nv.palette.gpu;
+    }
+    for (uint32_t j = 0; j < SDL_min(c->count, NV_JOINTS); j++) {
+        const float *m = nv.p->joints[c->first + j];
+#ifdef __ARM_NEON
+        const float32x4x4_t t = vld4q_f32(m);
+        vst1q_f32(rows[j][0], t.val[0]);
+        vst1q_f32(rows[j][1], t.val[1]);
+        vst1q_f32(rows[j][2], t.val[2]);
+#else
+        for (int r = 0; r < 3; r++) {
+            for (int k = 0; k < 4; k++) {
+                rows[j][r][k] = m[k * 4 + r];
+            }
+        }
+#endif
+    }
+    nv.palette.first = c->first;
+    nv.palette.count = c->count;
+    return nv.palette.gpu = nv_gpu_frame_data(rows, sizeof(rows));
+}
+
 static void nv_skin(const NwCmd *c)
 {
-    const NwGpuSkin *s = c->skin;
+    NwGpuSkin *s = (NwGpuSkin *)c->skin;
     const NwVuProg *mpg = c->mpg;
-    NwVuProgram program = nw_vu_skin_program(mpg ? mpg->name : NULL);
+    NwVuProgram program = nv_program_of(mpg, true);
     if (!s || !s->ibo || program == NW_VU_PROGRAMS || c->first + c->count > nv.p->njoints || !c->count ||
         c->weights + c->nweights > nv.p->nweights) {
         return;
     }
     NvMaterial m = nv_material(c);
+    NvSkin *k = s->vita ? s->vita : nv_skin_make(s);
+    if (!k) {
+        return;
+    }
+    const float (*shape)[3] = nv_skin_shape(k, s->skin.nverts, c->nweights ? &nv.p->weights[c->weights] : NULL, c->nweights);
+    if (k->gpu && program == NW_VU_SKIN && !m.surf && nv_gpu_lights()) {
+        NwVuObject o;
+        NvLight light;
+        NvState states[2];
+        nv_object(c, program, &o);
+        nv_lights(&light, &o, m.diffuse);
+        unsigned joints = nv_skin_palette(c);
+        unsigned pos = shape == (const float (*)[3])k->base ? k->pos
+                                                              : nv_gpu_frame_data(shape, s->skin.nverts * sizeof(*shape));
+        if (!joints || !pos) {
+            nv.stats.dropped++;
+            return;
+        }
+        uint32_t passes = nv_states(c, &m, nv_one_alpha(nv_byte(m.diffuse[3])), states);
+        for (uint32_t i = 0; i < passes; i++) {
+            nv_gpu_draw_skin(&states[i], &light, o.lv, m.uvoff, pos, k->verts, joints, s->ibo, s->skin.ntris * 3);
+            nv.stats.draws++;
+            nv.stats.tris += s->skin.ntris;
+        }
+        nv.stats.skin_verts += s->skin.nverts;
+        return;
+    }
     NvVertex *out = nv_gpu_verts(s->skin.nverts);
     if (!out) {
         nv.stats.dropped++;
@@ -630,7 +888,6 @@ static void nv_skin(const NwCmd *c)
         jm[15] = 1.0f;
         nv_mul(nv.joints[j], jm, l.o.lv);
     }
-    const float *weights = c->nweights ? &nv.p->weights[c->weights] : NULL;
     const uint8_t base[4] = { nv_byte(m.diffuse[0]), nv_byte(m.diffuse[1]), nv_byte(m.diffuse[2]), nv_byte(m.diffuse[3]) };
     /* nv_light by columns; the colour's fourth is the alpha. */
     const NwVuObject *lo = &l.o;
@@ -645,25 +902,7 @@ static void nv_skin(const NwCmd *c)
         const NwVifSkinVertex *v = &s->skin.verts[i];
         __builtin_prefetch(v + 3);
         __builtin_prefetch(out + i + 4, 1);
-        float q[3] = { v->pos[0], v->pos[1], v->pos[2] };
-        for (uint32_t k = 0; weights && k < v->ndeltas; k++) {
-            const float *d = s->skin.deltas[v->delta + k];
-            /* The weight's number is a float; its bits, on the ARM side, as most weights are 0 and end here. */
-            uint32_t bits, number = 0, weight = 0;
-            memcpy(&bits, &d[3], sizeof(bits));
-            if (bits) {
-                number = ((bits & 0x7FFFFFu) | 0x800000u) >> SDL_min(150u - (bits >> 23), 31u);
-            }
-            if (number < c->nweights) {
-                memcpy(&weight, &weights[number], sizeof(weight));
-            }
-            if (weight) {
-                float w = weights[number];
-                q[0] += w * d[0];
-                q[1] += w * d[1];
-                q[2] += w * d[2];
-            }
-        }
+        const float *q = shape[i];
         /* The weights need not add up to one, and an empty one can come before the last. */
         nv4 p = { 0 };
         float rest = 1.0f;
@@ -710,9 +949,8 @@ static void nv_sprites(const NwCmd *c)
         return;
     }
     const NwView *view = &nv.p->views[c->view];
-    float screen[16], lv[16], dir[3] = { 0 };
-    nv_screen(view, screen);
-    nv_mul(lv, c->local, screen);
+    float lv[16], dir[3] = { 0 };
+    nv_mul(lv, c->local, nv_view(c->view));
     if (s->sprites.facey) {
         float len = 0.0f;
         for (int r = 0; r < 3; r++) {
@@ -746,6 +984,59 @@ static void nv_sprites(const NwCmd *c)
     nv_draw(c, &m, nv_alpha_any, v, n * 4, NV_QUADS, n * 6);
 }
 
+/* clouds.vsm (src/port/cloudfx.c): flakes in 1/16 units, moved and folded into +-range about a centre, a quad on each.
+ * Most are beside or behind the camera and end here. */
+static void nv_cloud(const NwCmd *c, const NvMaterial *m)
+{
+    const NwVuSpriteVertex *head = nv.p->verts + c->first;
+    const int16_t (*flake)[4] = (const int16_t (*)[4])(const void *)(head + 1);
+    const uint32_t n = c->count > 1 ? (uint16_t)flake[0][3] : 0;
+    if (!n || c->count < 1 + (n * 8 + sizeof(*head) - 1) / sizeof(*head)) {
+        return;
+    }
+    const uint32_t before = nv_gpu_room(sizeof(NvVertex)) / 4;
+    NvVertex *v = nv_gpu_verts(SDL_min(n, before) * 4);
+    if (!v) {
+        nv.stats.dropped++;
+        return;
+    }
+    const float *lv = nv_view(c->view); /* the flakes are in the world */
+    const nv4 r0 = nv_load(lv), r1 = nv_load(lv + 4), r2 = nv_load(lv + 8), r3 = nv_load(lv + 12);
+    const float range = head->pos[3], size = head->tex[3];
+    const float w = -size / (8.0f * (float)nv.width), h = -size * 0.5f / (-8.0f * (float)nv.height);
+    const nv4 centre = { head->pos[0], head->pos[1], head->pos[2], 0.0f }, scroll = { head->tex[0], head->tex[1], head->tex[2], 0.0f };
+    const nv4 above = { range + 1e-6f, range + 1e-6f, range + 1e-6f, 1e30f }, wrap = above - above + 2.0f * range;
+    const nv4 corner[4] = { { w, h, 0.0f, 0.0f }, { -w, h, 0.0f, 0.0f }, { w, -h, 0.0f, 0.0f }, { -w, -h, 0.0f, 0.0f } };
+    const float mw = fabsf(w), mh = fabsf(h);
+    uint32_t made = 0;
+    for (uint32_t i = 0; i < n && made < before; i++) {
+#ifdef __ARM_NEON
+        nv4 d = (nv4)vcvtq_n_f32_s32(vmovl_s16(vld1_s16(flake[i])), 4) - scroll;
+#else
+        nv4 d = (nv4){ flake[i][0], flake[i][1], flake[i][2], 0.0f } * (1.0f / 16.0f) - scroll;
+#endif
+        d -= (nv4)((nv4i)wrap & (d >= above));
+        d += (nv4)((nv4i)wrap & (d <= -above));
+        d += centre;
+        nv4 p = r0 * d[0] + r1 * d[1] + r2 * d[2] + r3;
+        if (!(fabsf(p[0]) <= p[3] + mw && fabsf(p[1]) <= p[3] + mh)) {
+            continue;
+        }
+        NvVertex *o = v + made * 4;
+        for (int k = 0; k < 4; k++) {
+            nv_put(o[k].pos, p + corner[k]);
+            o[k].uv[0] = (float)(k & 1);
+            o[k].uv[1] = (float)(k >> 1);
+            memcpy(o[k].col, head->col, 4);
+        }
+        made++;
+    }
+    nv_gpu_verts_used(v, made * 4);
+    if (made) {
+        nv_draw(c, m, nv_one_alpha(head->col[3]), v, made * 4, NV_QUADS, made * 6);
+    }
+}
+
 static void nv_verts(const NwCmd *c)
 {
     NvMaterial m = nv_material(c);
@@ -763,6 +1054,10 @@ static void nv_verts(const NwCmd *c)
         nv.stats.dropped++;
         return;
     }
+    if (c->mode == NW_VERTS_CLOUD) {
+        nv_cloud(c, &m);
+        return;
+    }
     NvVertex *v = nv_gpu_verts(c->count);
     if (!v) {
         nv.stats.dropped++;
@@ -778,7 +1073,7 @@ static void nv_verts(const NwCmd *c)
         l.o.lv[12] += 1.0f / (float)nv.width;
         l.o.lv[13] -= 1.0f / (float)nv.height;
     } else {
-        l.program = c->mode == NW_VERTS_SPRITE ? NW_VU_TRICU : nw_vu_program(mpg ? mpg->name : NULL);
+        l.program = c->mode == NW_VERTS_SPRITE ? NW_VU_TRICU : nv_program_of(mpg, false);
         nv_object(c, l.program, &l.o);
     }
     NvAlpha alpha = { 255, 0, false };
@@ -873,6 +1168,14 @@ static void nv_particles(const NwCmd *c)
                 r1 * (ptl[i].pos[1] + ptl[i].mom[1] * t + l->head[1] * t * t) +
                 r2 * (ptl[i].pos[2] + ptl[i].mom[2] * t) + r3;
         const nv4 corner[4] = { p + near, p + far, p + near + side, p + far + side };
+        /* Out of the picture: every corner past the same side of it. */
+        const float w = p[3], left = SDL_min(SDL_min(near[0], far[0]), SDL_min(near[0], far[0]) + side[0]),
+                    right = SDL_max(SDL_max(near[0], far[0]), SDL_max(near[0], far[0]) + side[0]),
+                    low = SDL_min(SDL_min(near[1], far[1]), SDL_min(near[1], far[1]) + side[1]),
+                    high = SDL_max(SDL_max(near[1], far[1]), SDL_max(near[1], far[1]) + side[1]);
+        if (w <= 0.0f || p[0] + right < -w || p[0] + left > w || p[1] + high < -w || p[1] + low > w) {
+            continue;
+        }
         for (int j = 0; j < 4; j++) {
             NvVertex *o = &v[n * 4 + (uint32_t)j];
             nv_put(o->pos, corner[j]);
@@ -881,6 +1184,10 @@ static void nv_particles(const NwCmd *c)
             memcpy(o->col, col, 4);
         }
         n++;
+    }
+    nv_gpu_verts_used(v, n * 4);
+    if (!n) {
+        return;
     }
     nv_draw(c, &m, nv_alpha_any, v, n * 4, NV_QUADS, n * 6);
 }
@@ -1012,14 +1319,51 @@ static void nv_fog(const NwPacket *p)
     nv_gpu_fog(bytes, reach, coloured);
 }
 
+/* The console's memory answers slowly and nothing fetches ahead of a program that jumps about as this does. */
+static void nv_ahead(const NwPacket *p, uint32_t i)
+{
+    if (i + 4 >= p->ncmds) {
+        return;
+    }
+    const char *cmd = (const char *)&p->cmds[i + 4];
+    for (size_t at = 0; at < sizeof(NwCmd); at += 32) {
+        __builtin_prefetch(cmd + at);
+    }
+    const NwCmd *c = &p->cmds[i + 3];
+    if (c->op == NW_CMD_TARGET || c->op == NW_CMD_CLEAR || c->op == NW_CMD_WAVES) {
+        return;
+    }
+    if (c->mtl != NW_MTL_NONE) {
+        const char *mtl = (const char *)&p->mtls[c->mtl];
+        for (size_t at = 0; at < sizeof(NwMtlSnap); at += 32) {
+            __builtin_prefetch(mtl + at);
+        }
+    }
+    if (c->op == NW_CMD_DRAW || c->op == NW_CMD_DRAW_OT) {
+        __builtin_prefetch(c->mesh);
+        __builtin_prefetch((const char *)c->mesh + 32);
+    }
+    c = &p->cmds[i + 1];
+    if (c->op != NW_CMD_TARGET && c->op != NW_CMD_CLEAR && c->op != NW_CMD_WAVES && c->mtl != NW_MTL_NONE &&
+        p->mtls[c->mtl].tex) {
+        const NwGpuTex *t = p->mtls[c->mtl].tex;
+        __builtin_prefetch(&t->alpha);
+        __builtin_prefetch(&t->gl);
+        __builtin_prefetch((const void *)(uintptr_t)t->gl.index);
+    }
+}
+
 static void nv_run(const NwPacket *p)
 {
+    nv.view = UINT32_MAX;
+    nv.palette.gpu = 0;
     int now = NV_TIME_MESHES;
     uint64_t since = SDL_GetTicksNS();
     nv_fog(p);
     nv.back = true;
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
+        nv_ahead(p, i);
         nv.cmd = i;
         static const uint8_t kinds[] = { [NW_CMD_SKIN] = NV_TIME_SKINS, [NW_CMD_SPRITES] = NV_TIME_PARTICLES,
                                          [NW_CMD_PARTICLES] = NV_TIME_PARTICLES, [NW_CMD_VERTS] = NV_TIME_VERTS };
