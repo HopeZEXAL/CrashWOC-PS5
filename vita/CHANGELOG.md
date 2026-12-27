@@ -4,6 +4,12 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.25
+
+- **New:** DualShock 3 and 4 controllers, on a PS TV or on a Vita with a plugin for them: L1, L2, L3, R1, R2 and R3 are the
+  controller's own, with vibration. The options show the vibration's strength and the triggers' press point.
+- **New:** the game tells a PS TV from a Vita. With a controller connected it leaves the touch pads alone.
+
 ### 0.24
 
 - **Faster:** the Warp Room, and other places with many particles, grass or plants. The graphics chip now moves the particles,

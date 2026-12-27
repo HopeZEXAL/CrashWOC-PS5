@@ -7,12 +7,10 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#include <psp2/ctrl.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
-#include <psp2/touch.h>
 
 #include "audio/nusound.h"
 #include "data/image.h"
@@ -22,6 +20,7 @@
 #include "gpu_gxm.h"
 #include "options.h"
 #include "overlay.h"
+#include "pads.h"
 #include "platform/audio.h"
 #include "platform/buildid.h"
 #include "platform/crash.h"
@@ -65,19 +64,20 @@ static void nw_vt_title(void)
 
 static _Noreturn void nw_vt_exit(int code)
 {
+    nw_pads_rumble(0, 0, 0);
     nw_log_close(code);
     sceKernelExitProcess(code);
     for (;;) {
     }
 }
 
-/* Waits for one of the buttons, pressed anew. */
+/* Waits for one of the buttons (NW_PAD_*), pressed anew. */
 static uint32_t nw_vt_ask(uint32_t buttons)
 {
-    SceCtrlData pad = { .buttons = buttons };
+    NwVitaPad pad = { .buttons = (uint16_t)buttons };
     for (bool up = false; !up || !(pad.buttons & buttons); up |= !(pad.buttons & buttons)) {
         SDL_Delay(16);
-        sceCtrlPeekBufferPositive(0, &pad, 1);
+        nw_pads_read(&pad, 25);
     }
     return pad.buttons & buttons;
 }
@@ -94,7 +94,7 @@ static _Noreturn void nw_vt_fail(const char *what, const char *why)
     nw_screen_print(15, NW_SCREEN_GREY, "The log is " NW_VT_ROOT NW_PATHS_LOG);
     nw_screen_print(17, NW_SCREEN_WHITE, "X: exit");
     nw_screen_show();
-    nw_vt_ask(SCE_CTRL_CROSS);
+    nw_vt_ask(NW_PAD_CROSS);
     nw_vt_exit(1);
 }
 
@@ -154,7 +154,7 @@ static void nw_vt_offer_delete(const char *image)
     nw_screen_print(11, NW_SCREEN_WHITE, "X:        keep it");
     nw_screen_print(13, NW_SCREEN_ORANGE, "TRIANGLE: delete it");
     nw_screen_show();
-    if (nw_vt_ask(SCE_CTRL_CROSS | SCE_CTRL_TRIANGLE) != SCE_CTRL_TRIANGLE) {
+    if (nw_vt_ask(NW_PAD_CROSS | NW_PAD_TRIANGLE) != NW_PAD_TRIANGLE) {
         const char *text = "The disc image in import/ is kept. Delete this file to be asked again.\n";
         SDL_SaveFile(NW_VT_KEEP, text, SDL_strlen(text));
         nw_log_info(NW_LOG_APP, "disc image: kept");
@@ -181,7 +181,7 @@ static void nw_vt_offer_delete(const char *image)
         nw_screen_print(5, NW_SCREEN_GREY, "%.57s", why);
         nw_screen_print(8, NW_SCREEN_WHITE, "X: go on");
         nw_screen_show();
-        nw_vt_ask(SCE_CTRL_CROSS);
+        nw_vt_ask(NW_PAD_CROSS);
     }
     SDL_free(bin);
 }
@@ -306,8 +306,6 @@ static void nw_vt_size(int size)
     started = true;
 }
 
-/* The rear touch pad's halves are L2 and R2, the touch screen's lower corners L3 and R3. SELECT with the D-pad: left the
- * frame rate, right the picture's size. */
 static void nw_vt_stick(int deadzone, uint8_t *x, uint8_t *y)
 {
     const float fx = (float)(*x - 128) / 127.0f, fy = (float)(*y - 128) / 127.0f, r = SDL_sqrtf(fx * fx + fy * fy);
@@ -318,59 +316,47 @@ static void nw_vt_stick(int deadzone, uint8_t *x, uint8_t *y)
     }
 }
 
+/* SELECT with the D-pad: left the frame rate, right the picture's size. */
 static void nw_vt_pad(NwSettings *settings)
 {
-    static const struct {
-        uint32_t vita;
-        uint16_t ps2;
-    } map[] = {
-        { SCE_CTRL_CROSS, NW_PAD_CROSS },     { SCE_CTRL_CIRCLE, NW_PAD_CIRCLE },     { SCE_CTRL_SQUARE, NW_PAD_SQUARE },
-        { SCE_CTRL_TRIANGLE, NW_PAD_TRIANGLE }, { SCE_CTRL_UP, NW_PAD_UP },           { SCE_CTRL_DOWN, NW_PAD_DOWN },
-        { SCE_CTRL_LEFT, NW_PAD_LEFT },       { SCE_CTRL_RIGHT, NW_PAD_RIGHT },       { SCE_CTRL_LTRIGGER, NW_PAD_L1 },
-        { SCE_CTRL_RTRIGGER, NW_PAD_R1 },     { SCE_CTRL_START, NW_PAD_START },       { SCE_CTRL_SELECT, NW_PAD_SELECT },
-    };
-    static uint32_t held;
-    SceCtrlData pad = { 0 };
-    SceTouchData touch = { 0 };
-    if (sceCtrlPeekBufferPositive(0, &pad, 1) < 0) {
+    static uint16_t held;
+    static bool controller, asked;
+    NwVitaPad pad;
+    if (!nw_pads_read(&pad, settings->controls.trigger_press)) {
         return;
     }
-    uint32_t combo = pad.buttons & SCE_CTRL_SELECT ? pad.buttons & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT | SCE_CTRL_UP) : 0;
-    if (combo & ~held & SCE_CTRL_LEFT) {
+    if (!asked) { /* the start's log line has it */
+        controller = nw_pads_controller();
+        asked = true;
+    }
+    if (nw_pads_controller() != controller) {
+        controller = !controller;
+        nw_log_info(NW_LOG_APP, "played with: %s", nw_pads_name());
+        nv_overlay_say(controller ? "Controller connected" : "Controller disconnected");
+    }
+    const uint16_t combo = pad.buttons & NW_PAD_SELECT ? pad.buttons & (NW_PAD_LEFT | NW_PAD_RIGHT | NW_PAD_UP) : 0;
+    if (combo & ~held & NW_PAD_LEFT) {
         nv_overlay_toggle();
     }
-    if (combo & ~held & SCE_CTRL_RIGHT) {
+    if (combo & ~held & NW_PAD_RIGHT) {
         settings->scale = (nw_vt_sized + 1) % NV_SIZES;
     }
-    if (combo & ~held & SCE_CTRL_UP) { /* a test build's: to compare them on the console */
+    if (combo & ~held & NW_PAD_UP) { /* a test build's: to compare them on the console */
         const bool gpu = nv_render_swap_particles();
         nv_overlay_say(gpu ? "particles: new (GPU)" : "particles: old (CPU)");
         nw_log_info(NW_LOG_GFX, "particles: the %s's", gpu ? "GPU" : "CPU");
     }
     held = combo;
-    NwPadInput in = { .lx = pad.lx, .ly = pad.ly, .rx = pad.rx, .ry = pad.ry };
+    NwPadInput in = { .buttons = pad.buttons, .lx = pad.lx, .ly = pad.ly, .rx = pad.rx, .ry = pad.ry, .l2 = pad.l2, .r2 = pad.r2 };
     nw_vt_stick(settings->controls.left_deadzone, &in.lx, &in.ly);
     nw_vt_stick(settings->controls.right_deadzone, &in.rx, &in.ry);
-    for (size_t i = 0; i < SDL_arraysize(map); i++) {
-        in.buttons |= pad.buttons & map[i].vita ? map[i].ps2 : 0;
-    }
     if (combo) {
         in.buttons &= (uint16_t)~(NW_PAD_SELECT | NW_PAD_LEFT | NW_PAD_RIGHT | NW_PAD_UP);
     }
-    if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1) >= 0) {
-        for (SceUInt32 i = 0; i < touch.reportNum && i < SCE_TOUCH_MAX_REPORT; i++) {
-            int x = touch.report[i].x, y = touch.report[i].y; /* 1920 x 1088 */
-            in.buttons |= y <= 800 ? 0 : x < 400 ? NW_PAD_L3 : x >= 1520 ? NW_PAD_R3 : 0;
-        }
-    }
-    if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &touch, 1) >= 0) {
-        for (SceUInt32 i = 0; i < touch.reportNum && i < SCE_TOUCH_MAX_REPORT; i++) {
-            in.buttons |= touch.report[i].x < 960 ? NW_PAD_L2 : NW_PAD_R2;
-        }
-    }
-    in.l2 = in.buttons & NW_PAD_L2 ? 255 : 0;
-    in.r2 = in.buttons & NW_PAD_R2 ? 255 : 0;
     nw_pad_set(&in);
+    uint8_t small, big;
+    nw_pad_motors(&small, &big);
+    nw_pads_rumble(small, big, settings->controls.rumble);
 }
 
 static void nw_vt_shader(int done, int total)
@@ -506,9 +492,7 @@ int main(void)
     scePowerSetGpuClockFrequency(222);
     scePowerSetGpuXbarClockFrequency(166);
     sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_1);
-    sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
-    sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
-    sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
+    nw_pads_init();
     nw_screen_init();
     sceIoMkdir("ux0:data", 0777);
     sceIoMkdir("ux0:data/" NW_PATHS_APP, 0777);
@@ -522,6 +506,8 @@ int main(void)
     nw_log_open(NW_VT_ROOT);
     nw_log_info(NW_LOG_APP, "CrashWOC-Vita, %s, CPU %d MHz, GPU %d MHz", nw_build_name, scePowerGetArmClockFrequency(),
                 scePowerGetGpuClockFrequency());
+    nw_log_info(NW_LOG_APP, "console: %s (model 0x%x), played with: %s", nw_pads_tv() ? "PS TV" : "PS Vita", nw_pads_model(),
+                nw_pads_name());
     nw_game_on_fatal(nw_crash_fatal);
     if (!nw_extract_has_disc(NW_VT_ROOT)) {
         nw_vt_import();

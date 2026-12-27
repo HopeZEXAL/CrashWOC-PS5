@@ -104,17 +104,21 @@ const NwRow *nw_row(int id)
     return id >= 0 && id < NW_ROW_COUNT ? &nw_row_table[id] : NULL;
 }
 
+#ifdef __vita__
+bool nw_pads_had_controller(void); /* vita/src/pads.c */
+#endif
+
 bool nw_row_here(const NwRow *r)
 {
 #ifdef __vita__
     static const uint8_t no[NW_ROW_COUNT] = {
         [NW_ROW_WINDOW] = 1, [NW_ROW_RESOLUTION] = 1, [NW_ROW_VSYNC] = 1, [NW_ROW_FRAME_RATE] = 1, [NW_ROW_GRAPHICS_CARD] = 1,
         [NW_ROW_MSAA] = 1, [NW_ROW_TEXTURE_FILTER] = 1, [NW_ROW_INTERPOLATION] = 1, [NW_ROW_GEMS] = 1,
-        [NW_ROW_DISTANCE_BLUR] = 1, [NW_ROW_HEAT_HAZE] = 1, [NW_ROW_RUMBLE] = 1, [NW_ROW_TRIGGER_PRESS] = 1,
+        [NW_ROW_DISTANCE_BLUR] = 1, [NW_ROW_HEAT_HAZE] = 1,
         [NW_ROW_PROMPTS] = 1, [NW_ROW_BUTTONS_SECTION] = 1, [NW_ROW_BUTTONS] = 1, [NW_ROW_LEVEL_PREVIEWS] = 1,
         [NW_ROW_NUWORLD] = 1, [NW_ROW_DISCORD] = 1, [NW_ROW_UPDATES] = 1,
     };
-    return !no[r->id];
+    return !no[r->id] && ((r->id != NW_ROW_RUMBLE && r->id != NW_ROW_TRIGGER_PRESS) || nw_pads_had_controller());
 #else
     (void)r;
     return true;

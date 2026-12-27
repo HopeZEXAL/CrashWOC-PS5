@@ -200,6 +200,10 @@ void nw_savemenu_proc(struct cursor_s *cursor, struct nupad_s *pad, int old_x)
     cursor->remember[menu].x = cursor->x;
 }
 
+#ifdef __vita__
+bool nw_pads_tv(void); /* vita/src/pads.c */
+#endif
+
 void nw_savemenu_draw(struct cursor_s *cursor)
 {
     int menu = cursor->menu;
@@ -210,7 +214,7 @@ void nw_savemenu_draw(struct cursor_s *cursor)
 #ifdef __PROSPERO__
         Text3D("PS5", 0.0f, 0.63f, 1.0f, 0.45f, 0.45f, 0.45f, 0, 0);
 #elif defined(__vita__)
-        Text3D("PS VITA", 0.0f, 0.63f, 1.0f, 0.45f, 0.45f, 0.45f, 0, 0);
+        Text3D(nw_pads_tv() ? "PS TV" : "PS VITA", 0.0f, 0.63f, 1.0f, 0.45f, 0.45f, 0.45f, 0, 0);
 #else
         Text3D(nw_savemenu.deck ? "STEAM DECK" : "PC", 0.0f, 0.63f, 1.0f, 0.45f, 0.45f, 0.45f, 0, 0);
 #endif
