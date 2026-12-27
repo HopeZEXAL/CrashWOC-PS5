@@ -4,6 +4,11 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.24
+
+- **Faster:** the Warp Room, and other places with many particles, grass or plants. The graphics chip now moves the particles,
+  and runs of small plants are drawn together.
+
 ### 0.23
 
 - **Fixed:** the game slowed down for a while when the memory card was slow to answer, seen in Sea Shell Shenanigans with a

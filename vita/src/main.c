@@ -335,12 +335,17 @@ static void nw_vt_pad(NwSettings *settings)
     if (sceCtrlPeekBufferPositive(0, &pad, 1) < 0) {
         return;
     }
-    uint32_t combo = pad.buttons & SCE_CTRL_SELECT ? pad.buttons & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT) : 0;
+    uint32_t combo = pad.buttons & SCE_CTRL_SELECT ? pad.buttons & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT | SCE_CTRL_UP) : 0;
     if (combo & ~held & SCE_CTRL_LEFT) {
         nv_overlay_toggle();
     }
     if (combo & ~held & SCE_CTRL_RIGHT) {
         settings->scale = (nw_vt_sized + 1) % NV_SIZES;
+    }
+    if (combo & ~held & SCE_CTRL_UP) { /* a test build's: to compare them on the console */
+        const bool gpu = nv_render_swap_particles();
+        nv_overlay_say(gpu ? "particles: new (GPU)" : "particles: old (CPU)");
+        nw_log_info(NW_LOG_GFX, "particles: the %s's", gpu ? "GPU" : "CPU");
     }
     held = combo;
     NwPadInput in = { .lx = pad.lx, .ly = pad.ly, .rx = pad.rx, .ry = pad.ry };
@@ -350,7 +355,7 @@ static void nw_vt_pad(NwSettings *settings)
         in.buttons |= pad.buttons & map[i].vita ? map[i].ps2 : 0;
     }
     if (combo) {
-        in.buttons &= (uint16_t)~(NW_PAD_SELECT | NW_PAD_LEFT | NW_PAD_RIGHT);
+        in.buttons &= (uint16_t)~(NW_PAD_SELECT | NW_PAD_LEFT | NW_PAD_RIGHT | NW_PAD_UP);
     }
     if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1) >= 0) {
         for (SceUInt32 i = 0; i < touch.reportNum && i < SCE_TOUCH_MAX_REPORT; i++) {

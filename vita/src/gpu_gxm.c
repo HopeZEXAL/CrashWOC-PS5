@@ -11,6 +11,7 @@
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/sysmem.h>
 
+#include "gfx/packet.h"
 #include "gfx/vif.h"
 #include "gpu.h"
 #include "platform/log.h"
@@ -64,7 +65,9 @@ static struct {
     const NvShaders *shaders;
     SceGxmShaderPatcherId fs_id[NV_FS_COUNT];
     SceGxmVertexProgram *vs[NV_VS_COUNT];
-    const SceGxmProgramParameter *lv[NV_VS_COUNT], *light[NV_VS_COUNT], *misc[NV_VS_COUNT], *scale[NV_VS_COUNT], *joint;
+    const SceGxmProgramParameter *lv[NV_VS_COUNT], *light[NV_VS_COUNT], *misc[NV_VS_COUNT], *scale[NV_VS_COUNT], *joint, *table, *list, *uv;
+    bool particles;
+    float *corners;
     bool lights;
     NvProgram programs[256];
     uint32_t nprograms;
@@ -173,9 +176,12 @@ static bool nv_vertex_program(int which)
                          { "aTex", 1, offsetof(NvSkinVertex, uv), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2 },
                          { "aWeight", 1, offsetof(NvSkinVertex, weight), SCE_GXM_ATTRIBUTE_FORMAT_U16, 4 },
                          { "aJoint", 1, offsetof(NvSkinVertex, joint), SCE_GXM_ATTRIBUTE_FORMAT_U8, 4 } },
+        [NV_VS_PARTICLE] = { { "aPos", 0, offsetof(NwPtl, pos), SCE_GXM_ATTRIBUTE_FORMAT_F32, 4 },
+                             { "aMom", 0, offsetof(NwPtl, mom), SCE_GXM_ATTRIBUTE_FORMAT_F32, 4 },
+                             { "aCorner", 1, 0, SCE_GXM_ATTRIBUTE_FORMAT_F32, 4 } },
     };
     static const uint16_t strides[NV_VS_COUNT] = { sizeof(NwVifVertex), sizeof(NvVertex), sizeof(NwVifVertex),
-                                                   3 * sizeof(float) };
+                                                   3 * sizeof(float), sizeof(NwPtl) };
     const SceGxmProgram *p = g.shaders->vs[which];
     if (!p) {
         return false;
@@ -192,16 +198,24 @@ static bool nv_vertex_program(int which)
         a[n] = (SceGxmVertexAttribute){ from->stream, from->offset, from->format, from->components,
                                         (uint16_t)sceGxmProgramParameterGetResourceIndex(param) };
     }
-    const SceGxmVertexStream streams[2] = { { strides[which], SCE_GXM_INDEX_SOURCE_INDEX_16BIT },
-                                            { sizeof(NvSkinVertex), SCE_GXM_INDEX_SOURCE_INDEX_16BIT } };
+    const bool particles = which == NV_VS_PARTICLE;
+    const SceGxmVertexStream streams[2] = {
+        { strides[which], particles ? SCE_GXM_INDEX_SOURCE_INSTANCE_16BIT : SCE_GXM_INDEX_SOURCE_INDEX_16BIT },
+        { particles ? 4 * sizeof(float) : sizeof(NvSkinVertex), SCE_GXM_INDEX_SOURCE_INDEX_16BIT } };
     SceGxmShaderPatcherId id;
     NV_TRY(sceGxmShaderPatcherRegisterProgram(g.patcher, p, &id));
-    NV_TRY(sceGxmShaderPatcherCreateVertexProgram(g.patcher, id, a, n, streams, which == NV_VS_SKIN ? 2 : 1, &g.vs[which]));
+    NV_TRY(sceGxmShaderPatcherCreateVertexProgram(g.patcher, id, a, n, streams, which >= NV_VS_SKIN ? 2 : 1, &g.vs[which]));
     g.misc[which] = nv_parameter(p, "uMisc");
     g.scale[which] = nv_parameter(p, "uScale");
     g.lv[which] = nv_parameter(p, NV_NAME_LV);
     g.light[which] = nv_parameter(p, "uLight");
     g.joint = which == NV_VS_SKIN ? nv_parameter(p, "uJoint") : g.joint;
+    if (particles) {
+        g.table = nv_parameter(p, "uTable");
+        g.list = nv_parameter(p, "uList");
+        g.uv = nv_parameter(p, "uUv");
+        return g.table && g.list && g.uv && sceGxmProgramParameterGetContainerIndex(g.table) < SCE_GXM_MAX_UNIFORM_BUFFERS;
+    }
     return true;
 }
 
@@ -289,7 +303,11 @@ bool nv_gxm_init(const NvShaders *shaders)
         if (!ok && i < NV_VS_NEEDED) {
             return false;
         }
-        g.lights = i < NV_VS_NEEDED || (g.lights && ok);
+        if (i == NV_VS_PARTICLE) {
+            g.particles = ok;
+        } else {
+            g.lights = i < NV_VS_NEEDED || (g.lights && ok);
+        }
     }
     if (g.lights) {
         const unsigned at = sceGxmProgramParameterGetContainerIndex(g.joint);
@@ -299,6 +317,13 @@ bool nv_gxm_init(const NvShaders *shaders)
         nw_log_info(NW_LOG_GFX, "characters and lights: the CPU's");
     }
 
+    static const float corners[4][4] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.0f, 1.0f }, { 1.0f, 1.0f } };
+    g.corners = nv_main_block("nv_corners", sizeof(corners));
+    g.particles = g.particles && g.corners;
+    if (g.particles) {
+        memcpy(g.corners, corners, sizeof(corners));
+    }
+    nw_log_info(NW_LOG_GFX, "particles: the %s's", g.particles ? "GPU" : "CPU");
     for (int i = 0; i < NV_FRAMES; i++) {
         if (!(g.frame[i] = nv_main_block("nv_frame", NV_FRAME_BYTES))) {
             return false;
@@ -694,7 +719,7 @@ static const NvProgram *nv_program(const NvState *s, int vs)
                                                         : NV_FX_NONE;
     int fs = NV_FS(s->tex != 0, s->test, fx);
     uint32_t blend = !s->blend ? 0 : s->twice ? 1 : 2u + s->mode.op + s->mode.src * 4u + s->mode.dst * 32u;
-    uint32_t key = 1u | (uint32_t)vs << 1 | (uint32_t)fs << 3 | (uint32_t)s->alpha_write << 10 | blend << 11;
+    uint32_t key = 1u | (uint32_t)vs << 1 | (uint32_t)fs << 4 | (uint32_t)s->alpha_write << 11 | blend << 12;
     if (g.now_fs && g.now_fs->key == key) {
         return g.now_fs;
     }
@@ -894,6 +919,31 @@ void nv_gpu_draw_skin(const NvState *s, const NvLight *l, const float lv[16], co
     sceGxmSetVertexStream(g.context, 0, (const void *)(uintptr_t)pos);
     sceGxmSetVertexStream(g.context, 1, (const void *)(uintptr_t)verts);
     sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, (const void *)(uintptr_t)idx, nidx);
+}
+
+bool nv_gpu_particles(void)
+{
+    return g.particles;
+}
+
+void nv_gpu_draw_particles(const NvState *s, const float lv[16], const NvParticles *l)
+{
+    void *u = NULL;
+    if (!nv_state(s, NV_VS_PARTICLE) || sceGxmReserveVertexDefaultUniformBuffer(g.context, &u) < 0) {
+        return;
+    }
+    const float misc[4] = { 0.0f, 0.0f, g.fog_scale, 0.0f }, list[4] = { l->gravity, l->time };
+    nv_uniform(u, g.lv[NV_VS_PARTICLE], lv, 4);
+    nv_uniform(u, g.list, list, 1);
+    nv_uniform(u, g.uv, l->uv[0], 2);
+    nv_uniform(u, g.misc[NV_VS_PARTICLE], misc, 1);
+    nv_uniform(u, g.scale[NV_VS_PARTICLE], s->scale, 1);
+    nv_frame_push();
+    sceGxmSetVertexUniformBuffer(g.context, sceGxmProgramParameterGetContainerIndex(g.table),
+                                 (const void *)(uintptr_t)l->table);
+    sceGxmSetVertexStream(g.context, 0, (const void *)(uintptr_t)l->data);
+    sceGxmSetVertexStream(g.context, 1, g.corners);
+    sceGxmDrawInstanced(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, g.quads, l->count * 6, 6);
 }
 
 void nv_gpu_draw(const NvState *s, const NvVertex *v, uint32_t n, unsigned idx, uint32_t nidx)

@@ -40,6 +40,12 @@ static struct {
         uint32_t first, count;
         unsigned gpu;
     } palette; /* the joints the GPU got last */
+    struct {
+        const NwPtlList *list;
+        unsigned gpu;
+    } tables[16]; /* the particle tables the GPU has this frame */
+    uint32_t ntables;
+    bool cpu_particles;
     unsigned snapshot; /* the picture behind the pause screen, 0 none */
     bool snapped;
     float part[2]; /* of the frame's width, from and to */
@@ -728,6 +734,86 @@ typedef struct NvSkin {
     unsigned pos, verts;
 } NvSkin;
 
+#define NV_SMALL_VERTS 32 /* a mesh whose draw costs more than its corners */
+#define NV_SMALL_RUN 4
+#define NV_SMALL_TOTAL 12288
+
+static bool nv_small(const NwPacket *p, uint32_t i)
+{
+    const NwCmd *c = &p->cmds[i];
+    return c->op == NW_CMD_DRAW && c->mesh && c->mesh->vbo && c->mesh->ibo && c->mesh->mesh.nverts <= NV_SMALL_VERTS;
+}
+
+/* Small meshes of one material in a row (grass, plants) as one draw, their corners moved here; how many commands. */
+static uint32_t nv_small_run(const NwPacket *p, uint32_t i)
+{
+    const NwCmd *c = &p->cmds[i];
+    if (!nv_small(p, i) || c->mtl == NW_MTL_NONE || nv_program_of(c->mpg, false) != NW_VU_TRICU) {
+        return 0;
+    }
+    const NvAlpha alpha = nv_mesh_alpha(c->mesh);
+    uint32_t n = 0, nverts = 0, nidx = 0;
+    for (; i + n < p->ncmds && nv_small(p, i + n); n++) {
+        const NwCmd *o = &p->cmds[i + n];
+        const NwVifMesh *mesh = &o->mesh->mesh;
+        if (o->mtl != c->mtl || o->view != c->view || o->mpg != c->mpg || (i < nv.fog_end) != (i + n < nv.fog_end) ||
+            nverts + mesh->nverts > NV_SMALL_TOTAL || nidx + mesh->ntris * 3 > NV_SMALL_TOTAL) {
+            break;
+        }
+        if (o->mesh != c->mesh) {
+            const NvAlpha a = nv_mesh_alpha(o->mesh);
+            if (a.min != alpha.min || a.max != alpha.max || a.edges != alpha.edges) {
+                break;
+            }
+        }
+        nverts += mesh->nverts;
+        nidx += mesh->ntris * 3;
+        if (i + n + 4 < p->ncmds) {
+            const char *next = (const char *)&p->cmds[i + n + 4];
+            for (size_t at = 0; at < 160; at += 32) {
+                __builtin_prefetch(next + at);
+            }
+        }
+    }
+    if (n < NV_SMALL_RUN) {
+        return 0;
+    }
+    NvMaterial m = nv_material(c);
+    NvVertex *v = m.surf ? NULL : nv_gpu_verts(nverts);
+    if (!v) {
+        return 0;
+    }
+    static uint32_t idx[NV_SMALL_TOTAL];
+    uint32_t at = 0, nx = 0;
+    const float *view = nv_view(c->view);
+    for (uint32_t k = 0; k < n; k++) {
+        const NwCmd *o = &p->cmds[i + k];
+        const NwVifMesh *mesh = &o->mesh->mesh;
+        float lv[16];
+        nv_mul(lv, o->local, view);
+        const nv4 r0 = nv_load(lv), r1 = nv_load(lv + 4), r2 = nv_load(lv + 8), r3 = nv_load(lv + 12);
+        const float ru = mesh->uvrow ? m.row[0] : 0.0f, rv = mesh->uvrow ? m.row[1] : 0.0f;
+        for (uint32_t j = 0; j < mesh->ntris * 3; j++) {
+            idx[nx++] = at + mesh->tris[j];
+        }
+        for (uint32_t j = 0; j < mesh->nverts; j++) {
+            const NwVifVertex *in = &mesh->verts[j];
+            NvVertex *to = &v[at++];
+            nv_put(to->pos, r0 * in->pos[0] + r1 * in->pos[1] + r2 * in->pos[2] + r3);
+            to->uv[0] = ((float)in->tex[0] + ru) * (1.0f / 4096.0f);
+            to->uv[1] = ((float)in->tex[1] + rv) * (1.0f / 4096.0f);
+            memcpy(to->col, in->col, 4);
+        }
+    }
+    const unsigned ibo = nv_gpu_frame_indices(idx, nx);
+    if (ibo) {
+        nv_draw(c, &m, alpha, v, nverts, ibo, nx);
+    } else {
+        nv.stats.dropped += n;
+    }
+    return n;
+}
+
 static void nv_skin_free(NwGpuSkin *sk)
 {
     NvSkin *k = sk->vita;
@@ -1152,6 +1238,64 @@ static void nv_verts(const NwCmd *c)
 }
 
 /* ptl.vsm: the entry rate * (time - birth) gives the corners' offsets; dead before birth or past 62.9. */
+/* The GPU's copy of a list's 64 steps; the lists of one effect share it. */
+static unsigned nv_particle_table(const NwPtlList *l)
+{
+    for (uint32_t i = 0; i < nv.ntables; i++) {
+        if (memcmp(nv.tables[i].list->tri, l->tri, sizeof(l->tri)) == 0) {
+            return nv.tables[i].gpu;
+        }
+    }
+    static float table[NV_PARTICLE_STEPS][3][4];
+    const float sx = 1.0f / (8.0f * (float)nv.width), sy = -1.0f / (8.0f * (float)nv.height);
+    for (int e = 0; e < NV_PARTICLE_STEPS; e++) {
+        float t[8];
+        memcpy(t, l->tri[e], sizeof(t));
+        const float edge[2][4] = { { t[0] * sx, t[1] * sy, t[2] * sx, t[3] * sy }, { t[4] * sx, t[5] * sy } };
+        memcpy(table[e], edge, sizeof(edge));
+        for (int k = 0; k < 4; k++) {
+            table[e][2][k] = (float)(uint8_t)l->tri[e][k] / 255.0f;
+        }
+    }
+    const unsigned gpu = nv_gpu_frame_data(table, sizeof(table));
+    if (gpu && nv.ntables < SDL_arraysize(nv.tables)) {
+        nv.tables[nv.ntables].list = l;
+        nv.tables[nv.ntables++].gpu = gpu;
+    }
+    return gpu;
+}
+
+/* Each particle once, as its set holds it: the GPU ages it, moves it and makes its corners. */
+static bool nv_particles_gpu(const NwCmd *c, const NvMaterial *m, const NwPtlList *l)
+{
+    NvParticles d = { .count = c->count, .gravity = l->head[1], .time = l->head[3] };
+    d.table = nv_particle_table(l);
+    d.data = d.table ? nv_gpu_frame_data(&nv.p->ptls[c->first], c->count * sizeof(NwPtl)) : 0;
+    if (!d.data) {
+        return false;
+    }
+    float su = 0.0f, sv = 0.0f;
+    if (m->tex && m->tex->tex.nlevels) {
+        su = 1.0f / (16.0f * (float)m->tex->tex.levels[0].width);
+        sv = 1.0f / (16.0f * (float)m->tex->tex.levels[0].height);
+    }
+    static const uint8_t uvs[4] = { 0, 2, 1, 3 }; /* as in nv_particles */
+    for (int k = 0; k < 4; k++) {
+        d.uv[k][0] = (float)((uint32_t)l->uv[uvs[k]][0] & 0x3FFFu) * su;
+        d.uv[k][1] = (float)((uint32_t)l->uv[uvs[k]][1] & 0x3FFFu) * sv;
+    }
+    NwVuObject obj;
+    nv_object(c, NW_VU_PTL, &obj);
+    NvState s[2];
+    const uint32_t passes = nv_states(c, m, nv_alpha_any, s);
+    for (uint32_t k = 0; k < passes; k++) {
+        nv_gpu_draw_particles(&s[k], obj.lv, &d);
+        nv.stats.draws++;
+        nv.stats.tris += c->count * 2;
+    }
+    return true;
+}
+
 static void nv_particles(const NwCmd *c)
 {
     NvMaterial m = nv_material(c);
@@ -1159,6 +1303,9 @@ static void nv_particles(const NwCmd *c)
         return;
     }
     const NwPtlList *l = &nv.p->ptllists[c->ptllist];
+    if (!nv.cpu_particles && nv_gpu_particles() && nv_particles_gpu(c, &m, l)) {
+        return;
+    }
     const NwPtl *ptl = &nv.p->ptls[c->first];
     uint32_t live = 0;
     for (uint32_t i = 0; i < c->count; i++) {
@@ -1398,6 +1545,7 @@ static void nv_run(const NwPacket *p)
 {
     nv.view = UINT32_MAX;
     nv.palette.gpu = 0;
+    nv.ntables = 0;
     int now = NV_TIME_MESHES;
     uint64_t since = SDL_GetTicksNS();
     nv_fog(p);
@@ -1435,7 +1583,14 @@ static void nv_run(const NwPacket *p)
             continue;
         }
         switch (c->op) {
-        case NW_CMD_DRAW:
+        case NW_CMD_DRAW: {
+            const uint32_t run = nv_small_run(p, i);
+            if (run) {
+                i += run - 1;
+                break;
+            }
+        }
+        /* fall through */
         case NW_CMD_DRAW_OT:
             nv_mesh(c);
             break;
@@ -1463,6 +1618,12 @@ static void nv_run(const NwPacket *p)
     }
     nv.waves = NULL;
     nv.stats.ns[now] += (uint32_t)(SDL_GetTicksNS() - since);
+}
+
+bool nv_render_swap_particles(void)
+{
+    nv.cpu_particles = !nv.cpu_particles;
+    return !nv.cpu_particles && nv_gpu_particles();
 }
 
 bool nv_render_frame(void)

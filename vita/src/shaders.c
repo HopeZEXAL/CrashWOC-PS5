@@ -70,6 +70,32 @@ static const char nv_vs_skin_body[] =
     "    float4 col = float4(min(uLight[7].xyz * lit, float3(1.0f, 1.0f, 1.0f)), uLight[7].w);\n"
     "    vUv = aTex + uMisc.xy;\n";
 
+/* One instance a particle, four corners each. uTable: 64 steps of its life, each the first edge and the side, the second edge,
+ * and the colour; the edges in clip space. uList: gravity, time. uUv: the corners' texcoords. */
+static const char nv_vs_particle[] =
+    "void main(float4 aPos, float4 aMom, float4 aCorner,\n"
+    "    uniform float4 uTable[192] : BUFFER[0],\n"
+    "    uniform float4 uLv[4], uniform float4 uList, uniform float4 uUv[2], uniform float4 uMisc, uniform float4 uScale,\n";
+static const char nv_vs_particle_body[] =
+    "    float t = uList.y - aPos.w;\n"
+    "    float k = aMom.w * t;\n"
+    "    float e = floor(clamp(k, 0.0f, 63.0f));\n"
+    "    float f = k - e;\n"
+    "    int i = int(e) * 3;\n"
+    "    int j = int(min(e + 1.0f, 63.0f)) * 3;\n"
+    "    float4 a = uTable[i] + (uTable[j] - uTable[i]) * f;\n"
+    "    float4 b = uTable[i + 1] + (uTable[j + 1] - uTable[i + 1]) * f;\n"
+    "    float3 s = aPos.xyz + aMom.xyz * t;\n"
+    "    s.y += uList.x * t * t;\n"
+    "    float4 p = uLv[0] * s.x + uLv[1] * s.y + uLv[2] * s.z + uLv[3];\n"
+    "    p.xy += a.xy + (b.xy - a.xy) * aCorner.x + a.zw * aCorner.y;\n"
+    "    if (t < 0.0f || k > 62.9f)\n"
+    "        p = float4(2.0f, 2.0f, 2.0f, 1.0f);\n"
+    "    float2 u0 = uUv[0].xy + (uUv[0].zw - uUv[0].xy) * aCorner.x;\n"
+    "    float2 u1 = uUv[1].xy + (uUv[1].zw - uUv[1].xy) * aCorner.x;\n"
+    "    vUv = u0 + (u1 - u0) * aCorner.y;\n"
+    "    float4 col = uTable[i + 2];\n";
+
 static const char nv_vs_colour[] = "    float4 col = aCol;\n";
 
 static const char nv_vs_end[] =
@@ -202,11 +228,12 @@ static uint64_t nv_hash(const char *text)
 static void nv_source_of(int index, char *text, size_t size)
 {
     if (index < NV_VS_COUNT) {
-        static const char *const heads[] = { nv_vs_mesh, nv_vs_clip, nv_vs_lit, nv_vs_skin };
-        static const char *const bodies[] = { nv_vs_mesh_body, nv_vs_clip_body, nv_vs_lit_body, nv_vs_skin_body };
-        bool lit = index >= NV_VS_NEEDED;
+        static const char *const heads[] = { nv_vs_mesh, nv_vs_clip, nv_vs_lit, nv_vs_skin, nv_vs_particle };
+        static const char *const bodies[] = { nv_vs_mesh_body, nv_vs_clip_body, nv_vs_lit_body, nv_vs_skin_body,
+                                              nv_vs_particle_body };
+        bool lit = index == NV_VS_LIT || index == NV_VS_SKIN;
         SDL_snprintf(text, size, "%s%s%s%s%s%s", lit ? nv_vs_lights : "", heads[index], nv_vs_out, bodies[index],
-                     lit ? "" : nv_vs_colour, nv_vs_end);
+                     index >= NV_VS_NEEDED ? "" : nv_vs_colour, nv_vs_end);
         return;
     }
     index -= NV_VS_COUNT;

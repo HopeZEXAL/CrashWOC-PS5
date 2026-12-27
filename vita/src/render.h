@@ -18,6 +18,8 @@ typedef struct NvStats {
 } NvStats;
 
 bool nv_render_init(void);
+/* The particles on the CPU or, where it can, the GPU; returns whether they are the GPU's now. */
+bool nv_render_swap_particles(void);
 /* The newest packet when it is a new one: true once it is drawn and shown. */
 bool nv_render_frame(void);
 /* The packet drawn last; NULL before one. */

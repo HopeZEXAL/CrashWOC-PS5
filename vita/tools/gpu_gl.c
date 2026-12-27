@@ -50,6 +50,14 @@ static const char vs_skin[] = "#version 330 core\n"
     "  +vec3(dot(j[c],q),dot(j[c+1],q),dot(j[c+2],q))*w.z;\n"
     " vec3 nrm=vec3(dot(j[n].xyz,a_nrm),dot(j[n+1].xyz,a_nrm),dot(j[n+2].xyz,a_nrm));\n"
     " gl_Position=u_lv*vec4(s,1.0); vec4 col=vec4(min(u_light[7].xyz*lights(nrm),1.0),u_light[7].w); v_uv=a_tex+u_uvoff.xy;\n" FINISH;
+static const char vs_particle[] = "#version 330 core\n"
+    "layout(location=0) in vec4 a_pos; layout(location=1) in vec4 a_mom; layout(location=2) in vec4 a_corner;\n"
+    "layout(std140) uniform Table { vec4 tab[192]; }; uniform vec4 u_list; uniform vec4 u_uv[2];\n" OUTPUT
+    "void main(){ float t=u_list.y-a_pos.w, k=a_mom.w*t, e=floor(clamp(k,0.0,63.0)), f=k-e; int i=int(e)*3, j=int(min(e+1.0,63.0))*3;\n"
+    " vec4 a=tab[i]+(tab[j]-tab[i])*f, b=tab[i+1]+(tab[j+1]-tab[i+1])*f; vec3 s=a_pos.xyz+a_mom.xyz*t; s.y+=u_list.x*t*t;\n"
+    " vec4 p=u_lv*vec4(s,1.0); p.xy+=a.xy+(b.xy-a.xy)*a_corner.x+a.zw*a_corner.y; if(t<0.0||k>62.9) p=vec4(2,2,2,1);\n"
+    " gl_Position=p; vec2 u0=u_uv[0].xy+(u_uv[0].zw-u_uv[0].xy)*a_corner.x, u1=u_uv[1].xy+(u_uv[1].zw-u_uv[1].xy)*a_corner.x;\n"
+    " v_uv=u0+(u1-u0)*a_corner.y; vec4 col=tab[i+2];\n" FINISH;
 static const char fs[] =
     "in vec4 v_col; in vec2 v_uv; in vec2 v_fog; uniform sampler2D u_tex; uniform sampler2D u_fogtex; uniform vec4 u_ref; out vec4 o;\n"
     "void main(){ vec4 c=v_col;\n"
@@ -63,7 +71,7 @@ static const char fs[] =
     " o=c; }\n";
 
 static struct {
-    GLuint frame[512], nframe, prog[4][2][3][6], fogtex, vao_mesh, vao_clip, vao_lit, vao_skin, vbo, ibo, quads, order, fbo, col, depth;
+    GLuint frame[512], nframe, prog[5][2][3][6], fogtex, vao_mesh, vao_clip, vao_lit, vao_skin, vbo, ibo, quads, order, fbo, col, depth;
     NvVertex *verts;
     uint32_t nverts;
     float fogscale;
@@ -134,7 +142,7 @@ static void draw_elements(const NvState *s, int vs, GLsizei n)
 
 bool nv_gpu_init(void)
 {
-    for (int v = 0; v < 4; v++) {
+    for (int v = 0; v < 5; v++) {
         for (int t = 0; t < 2; t++) {
             for (int i = 0; i < 18; i++) {
                 char head[160];
@@ -143,7 +151,7 @@ bool nv_gpu_init(void)
                              "#version 330 core\n#define TEX %d\n#define TEST %d\n#define FOG %d\n#define ASCOL %d\n#define FOGCOL %d\n",
                              t, k, f == 3 ? 0 : f % 3, f == 3, f > 3);
                 GLuint p = g.prog[v][t][k][f] = glCreateProgram();
-                glAttachShader(p, shader(GL_VERTEX_SHADER, v == 3 ? vs_skin : v == 2 ? vs_lit : v ? vs_clip : vs_mesh, ""));
+                glAttachShader(p, shader(GL_VERTEX_SHADER, v == 4 ? vs_particle : v == 3 ? vs_skin : v == 2 ? vs_lit : v ? vs_clip : vs_mesh, ""));
                 glAttachShader(p, shader(GL_FRAGMENT_SHADER, head, fs));
                 glLinkProgram(p);
             }
@@ -466,4 +474,41 @@ bool gpu_gl_save(const char *path)
                      (uint8_t *)shot->pixels + y * shot->pitch);
     }
     return SDL_SavePNG(shot, path);
+}
+
+bool nv_gpu_particles(void)
+{
+    return SDL_getenv("NV_CPU") == NULL && SDL_getenv("NV_CPU_PARTICLES") == NULL;
+}
+
+void nv_gpu_draw_particles(const NvState *s, const float lv[16], const NvParticles *l)
+{
+    static const float corners[4][4] = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } };
+    static GLuint vao, corner;
+    static void (SDLCALL *base)(GLenum, GLuint, GLuint), (SDLCALL *divisor)(GLuint, GLuint),
+        (SDLCALL *instanced)(GLenum, GLsizei, GLenum, const void *, GLsizei);
+    if (!vao) {
+        base = (void (SDLCALL *)(GLenum, GLuint, GLuint))SDL_GL_GetProcAddress("glBindBufferBase");
+        divisor = (void (SDLCALL *)(GLuint, GLuint))SDL_GL_GetProcAddress("glVertexAttribDivisor");
+        instanced = (void (SDLCALL *)(GLenum, GLsizei, GLenum, const void *, GLsizei))SDL_GL_GetProcAddress("glDrawElementsInstanced");
+        glGenVertexArrays(1, &vao);
+        corner = nv_gpu_buffer(corners, sizeof(corners));
+    }
+    GLuint p = state(s, 4);
+    glUniformMatrix4fv(glGetUniformLocation(p, "u_lv"), 1, GL_FALSE, lv);
+    glUniform4f(glGetUniformLocation(p, "u_list"), l->gravity, l->time, 0, 0);
+    glUniform4fv(glGetUniformLocation(p, "u_uv"), 2, l->uv[0]);
+    base(0x8A11, 0, l->table); /* GL_UNIFORM_BUFFER */
+    glBindVertexArray(vao);
+    for (GLuint i = 0; i < 3; i++) {
+        glEnableVertexAttribArray(i);
+        divisor(i, i < 2);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, l->data);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 32, NULL);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 32, (void *)16);
+    glBindBuffer(GL_ARRAY_BUFFER, corner);
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, 16, NULL);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.quads);
+    instanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, NULL, (GLsizei)l->count);
 }

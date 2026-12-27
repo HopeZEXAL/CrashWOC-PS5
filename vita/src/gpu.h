@@ -98,6 +98,19 @@ void nv_gpu_draw_lit(const NvState *s, const NvLight *l, const float lv[16], con
 /* joints: NV_JOINTS x 3 rows (x, y, z of p x joint) of four floats, for column vectors. uvoff in whole textures. */
 void nv_gpu_draw_skin(const NvState *s, const NvLight *l, const float lv[16], const float uvoff[2], unsigned pos,
                       unsigned verts, unsigned joints, unsigned idx, uint32_t nidx);
+/* A particle as its set holds it (NwPtl): place, birth, way, how fast it ages. */
+typedef struct NvParticles {
+    unsigned table; /* nv_gpu_frame_data's: NV_PARTICLE_STEPS x three of four floats, as the shader says */
+    unsigned data;  /* nv_gpu_frame_data's: count particles */
+    uint32_t count;
+    float gravity, time;
+    float uv[4][2];
+} NvParticles;
+
+#define NV_PARTICLE_STEPS 64
+/* Whether nv_gpu_draw_particles works. */
+bool nv_gpu_particles(void);
+void nv_gpu_draw_particles(const NvState *s, const float lv[16], const NvParticles *l);
 /* NV_ORDER: triangles in the vertices' order; NV_QUADS: four corners each, 0 1 2 1 3 2. */
 #define NV_ORDER 0u
 #define NV_QUADS 1u
