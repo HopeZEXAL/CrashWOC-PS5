@@ -467,6 +467,9 @@ static void nw_vt_measure(bool drawn)
             nw_log_info(NW_LOG_GFX, "  of a frame's drawing: meshes %.1f ms, characters %.1f, particles %.1f, loose triangles %.1f",
                         (double)parts[NV_TIME_MESHES] / each, (double)parts[NV_TIME_SKINS] / each,
                         (double)parts[NV_TIME_PARTICLES] / each, (double)parts[NV_TIME_VERTS] / each);
+            char took[192];
+            nv_gxm_took(took, sizeof(took), drawn_since);
+            nw_log_info(NW_LOG_GFX, "  %s", took);
         }
         int busy = 0, steps = 0, scene = 0;
         const int games = nw_ps2video_busy(&busy, &steps, &scene);

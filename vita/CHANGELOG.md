@@ -4,6 +4,12 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.26
+
+- **Trying:** more room for the graphics library's queues, which the Warp Room may have been filling (to confirm on a Vita).
+- A test build's log also has the graphics chip's time and how long draws waited for it (to take out before the release,
+  with SELECT + up).
+
 ### 0.25
 
 - **New:** DualShock 3 and 4 controllers, on a PS TV or on a Vita with a plugin for them: L1, L2, L3, R1, R2 and R3 are the
