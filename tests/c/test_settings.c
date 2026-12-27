@@ -7,6 +7,12 @@
 #include "frontend/settings.h"
 #include "platform/paths.h"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 static int failures;
 static char root[1100];
 
@@ -193,30 +199,6 @@ static void profiles(void)
     CHECK(SDL_strcmp(messy, "FastRun") == 0);
 }
 
-/* in a panel or hidden */
-static const char *const unlisted[] = { "subtitles", "title_subtitles", "camera_stability", "hub_gem" };
-
-static int menu_count(size_t field)
-{
-    size_t count;
-    const NwMenuEntry *e = nw_settings_menu(&count);
-    int n = 0;
-    for (size_t i = 0; i < count; i++) {
-        n += e[i].field == field;
-    }
-    return n;
-}
-
-static bool listed(const char *name)
-{
-    for (size_t i = 0; i < SDL_arraysize(unlisted); i++) {
-        if (SDL_strcmp(name, unlisted[i]) == 0) {
-            return false;
-        }
-    }
-    return true;
-}
-
 static void switches(void)
 {
     NwSettings s, back;
@@ -253,27 +235,50 @@ static void switches(void)
     NW_GAME_SWITCHES(NOTICED)
     NW_GAME_SWITCHES_UNSAVED(NOTICED)
 #undef NOTICED
-
-    int toggles = 3;
-    CHECK(menu_count(offsetof(NwSettings, hardware_speed)) == 1);
-    CHECK(menu_count(offsetof(NwSettings, discord)) == 1);
-    CHECK(menu_count(offsetof(NwSettings, updates)) == 1);
-#define LISTED(type, f, def) \
-    CHECK(menu_count(offsetof(NwSettings, f)) == listed(#f)); \
-    toggles += listed(#f);
-    NW_GAME_SWITCHES(LISTED)
-    NW_GAME_SWITCHES_UNSAVED(LISTED)
-#undef LISTED
-    size_t count;
-    const NwMenuEntry *e = nw_settings_menu(&count);
-    CHECK(count - (size_t)menu_count(NW_MENU_SECTION) == (size_t)toggles);
-    for (size_t i = 0; i < count; i++) {
-        CHECK(e[i].menu[0] && e[i].label[0]);
-        for (size_t j = 0; j < i; j++) {
-            CHECK(SDL_strcmp(e[i].menu, e[j].menu) != 0 || SDL_strcmp(e[i].label, e[j].label) != 0);
-        }
-    }
 }
+
+#ifdef _WIN32
+static int SDLCALL let_go(void *handle)
+{
+    SDL_Delay(60);
+    CloseHandle(handle);
+    return 0;
+}
+
+static bool save_held(const NwSettings *s, const char *path)
+{
+    HANDLE handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(handle != INVALID_HANDLE_VALUE);
+    SDL_Thread *thread = SDL_CreateThread(let_go, "let go", handle);
+    CHECK(thread != NULL);
+    const bool saved = nw_settings_save(s, root);
+    SDL_WaitThread(thread, NULL);
+    return saved;
+}
+
+static void in_use(void)
+{
+    char path[1200];
+    NwSettings s;
+    nw_settings_defaults(&s);
+    CHECK(nw_settings_save(&s, root));
+    SDL_snprintf(path, sizeof(path), "%s%s", root, NW_PATHS_SETTINGS);
+    s.master_volume = 35;
+    bool saved = false;
+    for (int i = 0; i < 5 && !saved; i++) {
+        saved = save_held(&s, path);
+    }
+    CHECK(saved);
+    nw_settings_defaults(&s);
+    CHECK(nw_settings_load(&s, root) && s.master_volume == 35 && !exists(NW_PATHS_SETTINGS ".tmp"));
+
+    HANDLE handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    s.master_volume = 45;
+    CHECK(!nw_settings_save(&s, root) && !exists(NW_PATHS_SETTINGS ".tmp"));
+    CloseHandle(handle);
+    CHECK(nw_settings_load(&s, root) && s.master_volume == 35);
+}
+#endif
 
 int main(int argc, char *argv[])
 {
@@ -678,6 +683,29 @@ int main(int argc, char *argv[])
           SDL_strstr(text, "[mods.example]\nenabled = true\n") && SDL_strstr(text, "[audio]\n"));
     SDL_free(text);
 
+    NwSettings o;
+    nw_settings_defaults(&o);
+    CHECK(o.touch.size == 100 && o.touch.opacity == 50 && !o.touch.dpad && !o.touch.latch);
+    CHECK(nw_settings_save(&o, root));
+    text = file_text();
+    CHECK(text && SDL_strstr(text, "[touch]\nsize = 100\nopacity = 50\ndpad = false\nlatch = false\n") &&
+          !SDL_strstr(text, "actions"));
+    SDL_free(text);
+    o.touch.size = 150;
+    o.touch.latch = true;
+    o.touch.place[NW_TOUCH_ACTIONS] = (NwTouchPlace){ NW_TOUCH_CENTER, true, -120, 80, 130 };
+    o.touch.place[NW_TOUCH_START] = (NwTouchPlace){ NW_TOUCH_RIGHT, false, 9999, 9999, 200 };
+    CHECK(nw_settings_save(&o, root));
+    text = file_text();
+    CHECK(text && SDL_strstr(text, "actions = \"center -120 bottom 80 130\"\n") && !SDL_strstr(text, "stick = \""));
+    SDL_free(text);
+    NwSettings moved;
+    nw_settings_defaults(&moved);
+    CHECK(nw_settings_load(&moved, root) && nw_settings_equal(&o, &moved));
+    CHECK(read_text("[touch]\nsize = 20\nopacity = 0\nl1 = \"left 1\"\nr1 = \"auto\"\n", &moved));
+    CHECK(moved.touch.size == 60 && moved.touch.opacity == 10 && !moved.touch.place[NW_TOUCH_L1].size &&
+          !moved.touch.place[NW_TOUCH_R1].size);
+
     NwSettings h;
     nw_settings_defaults(&h);
     CHECK(h.hub_gem && nw_settings_save(&h, root));
@@ -714,6 +742,9 @@ int main(int argc, char *argv[])
 
     profiles();
     switches();
+#ifdef _WIN32
+    in_use();
+#endif
 
     if (failures) {
         fprintf(stderr, "settings: %d checks failed\n", failures);

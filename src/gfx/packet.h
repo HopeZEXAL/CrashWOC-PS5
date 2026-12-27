@@ -17,22 +17,27 @@ struct numtl_s;
 typedef struct NwGpuMesh {
     NwVifMesh mesh;
     unsigned int vao, vbo, ibo;
+    uint8_t alphas[2]; /* the least and the greatest of its vertices */
+    uint32_t live; /* the renderer's: 1 + its place among the uploaded objects, 0 none */
 } NwGpuMesh;
 
 typedef struct NwGpuTex {
     NwTex tex;
     NwVuTexture gl;
+    uint32_t live;
 } NwGpuTex;
 
 typedef struct NwGpuSprites {
     NwVifSprites sprites;
     unsigned int vao, vbo, ibo;
+    uint32_t live;
 } NwGpuSprites;
 
 typedef struct NwGpuSkin {
     NwVifSkin skin;
     unsigned int vao, vbo, ibo;
-    unsigned int deltas, delta_tex;
+    NwVuTexels deltas;
+    uint32_t live;
 } NwGpuSkin;
 
 /* The back or front buffer or a target's GS address (0: none), tw x th a power of two. */
@@ -43,6 +48,7 @@ typedef struct NwSurf {
     int32_t addr;
     uint16_t tw, th;
     bool tcc;
+    bool scratch; /* memory the game lends it only while it draws (NuTexReserve, NuTexAssignAddr) */
 } NwSurf;
 
 typedef enum NwCmdOp {
@@ -192,6 +198,7 @@ typedef struct NwPacket {
     int32_t vbcnt; /* nuvideo_global_vbcnt when it was published */
     uint64_t edge; /* the clock's edges then */
     bool snap;     /* a cut: drawn without blending from the packet before */
+    bool keep;
     NwCmd *cmds;
     uint32_t ncmds, cmdcap;
     NwView *views;

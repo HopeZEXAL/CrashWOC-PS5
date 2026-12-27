@@ -57,17 +57,18 @@ function(nw_gen_outputs tool var)
   list(TRANSFORM out PREPEND ${nw_gen}/)
   set(${var} ${out} PARENT_SCOPE)
 endfunction()
-nw_gen_outputs(tu_filter.py nw_wrappers --decomp ${nw_decomp})
-nw_gen_outputs(gen_stubs.py nw_stubs --decomp ${nw_decomp})
-nw_gen_outputs(gen_funcmap.py nw_funcmaps --decomp ${nw_decomp})
+set(nw_units --decomp ${nw_decomp} --cache ${CMAKE_CURRENT_BINARY_DIR}/nwunits.cache)
+nw_gen_outputs(tu_filter.py nw_wrappers ${nw_units})
+nw_gen_outputs(gen_stubs.py nw_stubs ${nw_units})
+nw_gen_outputs(gen_funcmap.py nw_funcmaps ${nw_units})
 nw_gen_outputs(gen_ps2types.py nw_ps2types)
 nw_gen_outputs(gen_converters.py nw_converters)
-nw_gen_outputs(gen_dataimage.py nw_dataimage --decomp ${nw_decomp})
+nw_gen_outputs(gen_dataimage.py nw_dataimage ${nw_units})
 
 # The tools rewrite only changed files, so an unchanged wrapper is not recompiled.
 add_custom_command(OUTPUT ${nw_gen}/wrappers.stamp
   BYPRODUCTS ${nw_wrappers}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/tu_filter.py --decomp ${nw_decomp} --out ${nw_gen}
+  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/tu_filter.py ${nw_units} --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/wrappers.stamp
   DEPENDS ${nw_tools}/tu_filter.py ${nw_tools}/nwunits.py ${nw_tools}/nwclang.py ${nw_decomp_sources} ${nw_registries}
   COMMENT "Generating the decomp wrapper units"
@@ -75,8 +76,8 @@ add_custom_command(OUTPUT ${nw_gen}/wrappers.stamp
 # Port definitions decide port vs stub, so these also follow src/.
 add_custom_command(OUTPUT ${nw_gen}/stubs.stamp
   BYPRODUCTS ${nw_stubs} ${nw_funcmaps}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_stubs.py --decomp ${nw_decomp} --out ${nw_gen}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_funcmap.py --decomp ${nw_decomp} --out ${nw_gen}
+  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_stubs.py ${nw_units} --out ${nw_gen}
+  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_funcmap.py ${nw_units} --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/stubs.stamp
   DEPENDS ${nw_tools}/gen_stubs.py ${nw_tools}/gen_funcmap.py ${nw_tools}/nwunits.py
     ${nw_decomp_sources} ${nw_registries} ${nw_port_sources}
@@ -102,7 +103,7 @@ add_custom_command(OUTPUT ${nw_gen}/converters.stamp
 add_custom_target(nuworld_types DEPENDS ${nw_gen}/types.stamp ${nw_gen}/converters.stamp)
 add_custom_command(OUTPUT ${nw_gen}/dataimage.stamp
   BYPRODUCTS ${nw_dataimage}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_dataimage.py --decomp ${nw_decomp} --typedb ${nw_gen}/typedb.json
+  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_dataimage.py ${nw_units} --typedb ${nw_gen}/typedb.json
     --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/dataimage.stamp
   DEPENDS ${nw_gen}/types.stamp ${nw_tools}/gen_dataimage.py ${nw_tools}/gen_converters.py ${nw_tools}/typedb.py
@@ -119,7 +120,11 @@ set(nw_decomp_flags
   -Werror=int-to-pointer-cast -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types
   -Werror=return-type)
 
-list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap)
+list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap -fmath-errno)
+# A local retail reads before setting it is 0 with every compiler (the known ones: NW_HOST_INIT, NW_HOST_KEPT).
+list(APPEND nw_decomp_flags -ftrivial-auto-var-init=zero)
+# Retail writes past the end of members (instNuGCutSceneCreate's name); macOS' headers trap that by default.
+list(APPEND nw_decomp_flags -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0)
 # The decomp's libm, not values clang folds with the build machine's libm (glibc and UCRT differ).
 foreach(fn sin cos tan asin acos atan atan2 exp log log10 pow fmod)
   list(APPEND nw_decomp_flags -fno-builtin-${fn} -fno-builtin-${fn}f)
@@ -147,11 +152,13 @@ target_link_libraries(nuworld_data PUBLIC nuworld_port)
 # No LTO: the data image defines its roots as raw bytes.
 set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.c src/gfx/nurndr.c src/gfx/nustream.c
   src/gfx/numtl.c src/gfx/nutex.c src/gfx/nuwater.c src/gfx/ps2txtr.c src/gfx/ptl.c src/hle/asmmem.c src/hle/asmstrm.c
-  src/hle/eefloat.c src/hle/nuanim.c src/hle/nucamvu0.c src/hle/numath.c src/hle/numtxvu0.c src/hle/nuplnvu0.c
-  src/hle/nuvecvu0.c src/port/fptrap.c src/port/game.c src/port/gcutscn.c src/port/heap.c src/port/nuanim.c
+  src/hle/eefloat.c src/hle/libm.c src/hle/nuanim.c src/hle/nucamvu0.c src/hle/numath.c src/hle/numtxvu0.c
+  src/hle/nuplnvu0.c src/hle/nuvecvu0.c
+  src/port/fptrap.c src/port/game.c src/port/gcutscn.c src/port/heap.c src/port/nuanim.c
   src/port/hz.c src/port/nudat.c src/port/nuerror.c src/port/nugscn.c src/port/rev.c
   src/port/nuhgobj.c src/port/level.c src/port/options.c src/port/padscript.c src/port/presence.c
   src/port/capture.c src/port/disc.c src/port/dump.c src/port/ps2video.c src/port/saves.c src/port/scene.c src/port/shadcom.c
+  src/port/statehash.c
   src/port/autosave.c src/port/cloudfx.c src/port/crate.c src/port/font3d.c src/port/menu.c src/port/nameentry.c src/port/names.c src/port/savemenu.c src/port/nubridge.c src/port/terrain.c
   src/port/text.c src/port/subtitles.c src/port/trace.c src/port/wide.c
   src/gameplay/ai.c src/gameplay/air.c src/gameplay/airindicator.c src/gameplay/atlasphere.c src/gameplay/bosscut.c src/gameplay/bosshealth.c
@@ -159,8 +166,8 @@ set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.
   src/gameplay/camera.c src/gameplay/chase.c src/gameplay/cheats.c src/gameplay/crash.c src/gameplay/creature.c src/gameplay/credits.c src/gameplay/cut.c src/gameplay/debris.c
   src/gameplay/edbits.c src/gameplay/edges.c src/gameplay/firefly.c src/gameplay/fixes.c
   src/gameplay/game.c src/gameplay/game_obj.c src/gameplay/gems.c src/gameplay/gameplay.c src/gameplay/gcutscn.c src/gameplay/ground.c src/gameplay/hazards.c
-  src/gameplay/hitboxes.c src/gameplay/holiday.c src/gameplay/hubcrunch.c src/gameplay/hubgem.c src/gameplay/jeep.c src/gameplay/jetpack.c src/gameplay/line2d.c src/gameplay/mech.c src/gameplay/menutheme.c src/gameplay/minigame.c src/gameplay/monkeybars.c
-  src/gameplay/move.c src/gameplay/numtl.c src/gameplay/nurndr.c src/gameplay/nwscene.c src/gameplay/panel.c src/gameplay/plane.c src/gameplay/previews.c src/gameplay/props.c src/gameplay/roomlook.c src/gameplay/slidespin.c src/gameplay/snowfall.c src/gameplay/spacefighter.c
+  src/gameplay/hitboxes.c src/gameplay/holiday.c src/gameplay/hubcrunch.c src/gameplay/hubdisc.c src/gameplay/hubfx.c src/gameplay/hubgate.c src/gameplay/hubgem.c src/gameplay/hubpath.c src/gameplay/hubroom.c src/gameplay/jeep.c src/gameplay/jetpack.c src/gameplay/line2d.c src/gameplay/lowerscreen.c src/gameplay/mech.c src/gameplay/menupaint.c src/gameplay/menupics.c src/gameplay/menusave.c src/gameplay/menutheme.c src/gameplay/minigame.c src/gameplay/monkeybars.c
+  src/gameplay/move.c src/gameplay/nativemenu.c src/gameplay/numtl.c src/gameplay/nurndr.c src/gameplay/nwscene.c src/gameplay/panel.c src/gameplay/picmesh.c src/gameplay/plane.c src/gameplay/previews.c src/gameplay/props.c src/gameplay/roomlook.c src/gameplay/slidespin.c src/gameplay/snowfall.c src/gameplay/spacefighter.c
   src/gameplay/steadycam.c src/gameplay/submarine.c
   src/gameplay/terrain.c src/gameplay/timetrial.c src/gameplay/titlemenu.c src/gameplay/tweak.c src/gameplay/vehicle.c src/gameplay/vehiclehints.c
   src/platform/highheap.c
@@ -171,6 +178,7 @@ list(FILTER nw_game_sources INCLUDE REGEX "\\.c$")
 add_library(nuworld_game STATIC $<TARGET_OBJECTS:nuworld_decomp> ${nw_game_sources})
 nw_embed_dir(nuworld_game nw_prompt_icons ${CMAKE_CURRENT_SOURCE_DIR}/assets/prompts)
 nw_embed(nuworld_game nw_hubgem_toml ${CMAKE_CURRENT_SOURCE_DIR}/assets/hubgem.toml)
+nw_embed(nuworld_game nw_hubroom_png ${CMAKE_CURRENT_SOURCE_DIR}/assets/hubroom.png)
 nw_embed(nuworld_game nw_room_look_toml ${CMAKE_CURRENT_SOURCE_DIR}/assets/roomlook.toml)
 nw_embed(nuworld_game nw_holiday_christmas_toml ${CMAKE_CURRENT_SOURCE_DIR}/assets/holiday/christmas.toml)
 nw_embed(nuworld_game nw_holiday_christmas_look_toml
@@ -198,11 +206,11 @@ set_target_properties(nuworld_decomp nuworld_game PROPERTIES
   C_COMPILER_LAUNCHER "${Python3_EXECUTABLE};${nw_tools}/softdouble.py")
 set_property(SOURCE ${nw_sources} ${nw_game_sources} APPEND PROPERTY OBJECT_DEPENDS ${nw_tools}/softdouble.py)
 # LINK_ONLY: nuworld_data's decomp flags must not reach the executable's own (C++) sources.
-target_link_libraries(nuworld_game PUBLIC $<LINK_ONLY:nuworld_data> nuworld_audio nuworld_gfx nuworld_port nuworld_save
+target_link_libraries(nuworld_game PUBLIC $<LINK_ONLY:nuworld_data> nuworld_audio nuworld_gfx nuworld_menus nuworld_port nuworld_save
   nuworld_vfs)
 target_link_libraries(crashwoc-nuworld PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
 # The renderer draws the game thread's frame packets, so it comes with the decomp.
-target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/profiles.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/view.c src/platform/input.c)
+target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/menulink.c src/frontend/profiles.c src/frontend/rowpanel.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/view.c src/platform/input.c)
 file(GLOB nw_preview_pngs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews/*.png)
 add_custom_command(OUTPUT ${nw_gen}/previews_manifest.c
   COMMAND ${Python3_EXECUTABLE} ${nw_tools}/previews_manifest.py ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews
@@ -211,6 +219,10 @@ add_custom_command(OUTPUT ${nw_gen}/previews_manifest.c
   VERBATIM)
 target_sources(crashwoc-nuworld PRIVATE src/platform/previewsync.c ${nw_gen}/previews_manifest.c)
 target_compile_definitions(crashwoc-nuworld PRIVATE NW_WITH_GAME)
+if(ANDROID)
+  target_sources(crashwoc-nuworld PRIVATE src/platform/android.c src/platform/androidlower.c src/platform/androidupdate.c)
+  target_link_libraries(crashwoc-nuworld PRIVATE nuworld_updater)
+endif()
 
 if(NUWORLD_FUZZ)
   add_executable(nuworld_fuzz_loaders tests/fuzz/fuzz_loaders.c)
@@ -304,6 +316,12 @@ if(NUWORLD_TESTS)
       fire_r castle_a castle_c fire_fly western droid earth_b fire_b water_b weath_b space_b space_a cast_bug west_b
       cold_b weather ballsof s_balls space_r seashell airship hub)
   set_tests_properties(levels-pal103-retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+  # Levels played twice from their pad scripts, retail and N. Hanced: the state hashes of every vblank are equal.
+  add_test(NAME determinism-retail
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_local.py ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tools/determinism.py check $<TARGET_FILE:crashwoc-nuworld> {root}
+      castle fire_fly farm weath_b earth_b space_r -j 8 --quiet --vblanks 1500)
+  set_tests_properties(determinism-retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
   # Title, intro, hub, a level and the hub again keep as many scene GPU objects alive at both hubs.
   add_test(NAME scene-free-retail
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_local.py ${Python3_EXECUTABLE}
@@ -331,6 +349,31 @@ if(NUWORLD_TESTS)
   target_compile_options(nuworld_test_wide PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_test_wide PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME wide COMMAND nuworld_test_wide)
+  add_executable(nuworld_test_math tests/c/test_math.c)
+  target_include_directories(nuworld_test_math PRIVATE ${nw_decomp_includes})
+  target_compile_definitions(nuworld_test_math PRIVATE NW_HOST)
+  target_compile_options(nuworld_test_math PRIVATE -Wall -Wextra)
+  target_link_libraries(nuworld_test_math PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  add_test(NAME math COMMAND nuworld_test_math)
+  add_executable(nuworld_test_libm tests/c/test_libm.c)
+  target_include_directories(nuworld_test_libm PRIVATE ${nw_decomp_includes})
+  target_compile_definitions(nuworld_test_libm PRIVATE NW_HOST)
+  target_compile_options(nuworld_test_libm PRIVATE -Wall -Wextra)
+  target_link_libraries(nuworld_test_libm PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  add_test(NAME libm COMMAND nuworld_test_libm)
+  add_library(nuworld_test_fpops OBJECT tests/c/fpops.c tests/c/fpops_vu0.c src/hle/eefloat.c src/hle/numtxvu0.c)
+  add_dependencies(nuworld_test_fpops nuworld_gen)
+  target_include_directories(nuworld_test_fpops PRIVATE ${nw_decomp_includes})
+  target_compile_options(nuworld_test_fpops PRIVATE ${nw_decomp_flags} -Wall -Wextra -fno-sanitize=float-cast-overflow)
+  set_target_properties(nuworld_test_fpops PROPERTIES
+    C_COMPILER_LAUNCHER "${Python3_EXECUTABLE};${nw_tools}/softdouble.py")
+  set_property(SOURCE tests/c/fpops.c tests/c/fpops_vu0.c APPEND PROPERTY OBJECT_DEPENDS ${nw_tools}/softdouble.py)
+  add_executable(nuworld_test_fp tests/c/test_fp.c $<TARGET_OBJECTS:nuworld_test_fpops>)
+  target_compile_options(nuworld_test_fp PRIVATE -Wall -Wextra)
+  target_link_libraries(nuworld_test_fp PRIVATE nuworld_port)
+  foreach(part game helpers atof powf)
+    add_test(NAME fp-${part} COMMAND nuworld_test_fp ${part})
+  endforeach()
   add_executable(nuworld_test_hz tests/c/test_hz.c)
   target_include_directories(nuworld_test_hz PRIVATE ${nw_decomp_includes})
   target_compile_definitions(nuworld_test_hz PRIVATE NW_HOST)
@@ -361,8 +404,8 @@ if(NUWORLD_TESTS)
   add_executable(nuworld_test_menu tests/c/test_menu.c)
   target_include_directories(nuworld_test_menu PRIVATE ${nw_decomp_includes})
   target_compile_options(nuworld_test_menu PRIVATE ${nw_decomp_flags} -Wall -Wextra)
-  target_link_libraries(nuworld_test_menu PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
-  add_test(NAME menu COMMAND nuworld_test_menu)
+  target_link_libraries(nuworld_test_menu PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend)
+  add_test(NAME menu COMMAND nuworld_test_menu ${CMAKE_CURRENT_BINARY_DIR}/test-menu)
   add_executable(nuworld_test_subtitles tests/c/test_subtitles.c)
   target_include_directories(nuworld_test_subtitles PRIVATE ${nw_decomp_includes})
   target_compile_options(nuworld_test_subtitles PRIVATE ${nw_decomp_flags} -Wall -Wextra)
@@ -373,12 +416,12 @@ if(NUWORLD_TESTS)
   target_compile_options(nuworld_test_fptrap PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_test_fptrap PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME fp-traps COMMAND nuworld_test_fptrap)
-  set_tests_properties(fp-traps PROPERTIES ENVIRONMENT NUWORLD_FP_TRAPS=1
+  set_tests_properties(fp-traps PROPERTIES ENVIRONMENT NUWORLD_FP_TRAPS=1 SKIP_RETURN_CODE 77
     PASS_REGULAR_EXPRESSION "fp trap: invalid operation at .*nuworld_test_fptrap")
   add_test(NAME fp-traps-off COMMAND nuworld_test_fptrap)
   set_tests_properties(fp-traps-off PROPERTIES ENVIRONMENT NUWORLD_FP_TRAPS=0)
   add_test(NAME fp-traps-all COMMAND nuworld_test_fptrap)
-  set_tests_properties(fp-traps-all PROPERTIES ENVIRONMENT NUWORLD_FP_TRAPS=all
+  set_tests_properties(fp-traps-all PROPERTIES ENVIRONMENT NUWORLD_FP_TRAPS=all SKIP_RETURN_CODE 77
     PASS_REGULAR_EXPRESSION "fp trap: invalid operation at .*fptrap: the game thread returned")
 
   add_executable(nuworld_test_nugscn tests/c/test_nugscn.c)
@@ -465,7 +508,7 @@ if(NUWORLD_TESTS)
   add_dependencies(nuworld_test_font3d nuworld_types)
   target_include_directories(nuworld_test_font3d PRIVATE ${nw_decomp_includes} ${nw_gen})
   target_compile_options(nuworld_test_font3d PRIVATE ${nw_decomp_flags} -Wall -Wextra)
-  target_link_libraries(nuworld_test_font3d PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  target_link_libraries(nuworld_test_font3d PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend)
   add_test(NAME font3d COMMAND nuworld_test_font3d ${CMAKE_CURRENT_BINARY_DIR}/test-font3d)
   add_test(NAME font3d-retail COMMAND nuworld_test_font3d retail)
   set_tests_properties(font3d-retail PROPERTIES SKIP_RETURN_CODE 77)
@@ -494,12 +537,12 @@ if(NUWORLD_TESTS)
   target_link_libraries(nuworld_test_ee PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME ee COMMAND nuworld_test_ee)
 
-  add_executable(nuworld_test_pad tests/c/test_pad.c src/platform/controls.c src/platform/input.c
+  add_executable(nuworld_test_pad tests/c/test_pad.c src/frontend/menulink.c src/platform/input.c
     src/platform/prompts.c)
   target_include_directories(nuworld_test_pad PRIVATE ${nw_decomp_includes})
   target_compile_definitions(nuworld_test_pad PRIVATE NW_HOST)
   target_compile_options(nuworld_test_pad PRIVATE -Wall -Wextra)
-  target_link_libraries(nuworld_test_pad PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  target_link_libraries(nuworld_test_pad PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend)
   add_test(NAME pad COMMAND nuworld_test_pad)
 
   add_executable(nuworld_test_nameentry tests/c/test_nameentry.c)

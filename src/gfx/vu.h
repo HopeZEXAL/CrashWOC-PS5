@@ -1,4 +1,4 @@
-/* Needs a current GL 3.3 context. */
+/* Needs a current GL context (src/gfx/gl.h). */
 #ifndef NUWORLD_GFX_VU_H
 #define NUWORLD_GFX_VU_H
 
@@ -64,14 +64,15 @@ typedef struct NwLights {
     float uv[4][4];
 } NwLights;
 
-/* R8UI indices + 256x1 RGBA8UI CLUT, RGBA8UI colours, or a surface (RGBA8: alpha / 128, GS row y at height - 1 - y). */
+/* rgba: RGBA8UI, GS bytes with the palette applied; index: R8UI for a draw under another texture's CLUT (256x1
+   RGBA8UI), or a surface (RGBA8: alpha / 128, GS row y at height - 1 - y). */
 typedef struct NwVuTexture {
     unsigned int index, clut;
     bool tcc; /* TEX0.TCC */
     bool surface;
     bool filtered;
-    unsigned int rgba; /* particle-only RGBA8UI cache: GS bytes with the palette already applied */
-    uint8_t alpha_min, alpha_max; /* conservative bounds across the particle texture's mip levels */
+    unsigned int rgba;
+    uint8_t alpha_min, alpha_max; /* rgba's, across its mip levels */
     bool power_of_two;
 } NwVuTexture;
 
@@ -93,20 +94,44 @@ typedef struct NwVuMaterial {
     NwMtlState state;
     const NwVuZClut *zclut;
     const NwVuTexture *dst;
+    const uint8_t *alphas; /* the least and the greatest vertex alpha; NULL: unknown */
 } NwVuMaterial;
 
+/* Floats the vertex programs read by index: a texture buffer, or a 2D texture where the driver's buffers are small. */
+typedef enum NwVuTexelUnit {
+    NW_VU_POOL = 3, /* joint palettes, a matrix as its four rows */
+    NW_VU_WEIGHTS,  /* blend-shape weights, one float a texel, the others four */
+    NW_VU_DELTAS,
+} NwVuTexelUnit;
+
+typedef struct NwVuTexels {
+    unsigned int buffer, tex;
+} NwVuTexels;
+
+/* Leaves them bound to their unit. */
+void nw_vu_texels(NwVuTexels *t, NwVuTexelUnit unit, const float *data, uint32_t count, bool stream);
+void nw_vu_texels_bind(const NwVuTexels *t, NwVuTexelUnit unit);
+void nw_vu_texels_free(NwVuTexels *t);
+/* Before nw_vu_init: treats the driver's texture buffers as no larger than this many texels; 0: as they are. */
+void nw_vu_texel_limit(int texels);
+
+/* Also in a new context, whose old programs went with the lost one. */
 bool nw_vu_init(void);
 void nw_vu_shutdown(void);
+/* After GL calls of others that change what a draw sets. */
+void nw_vu_dirty(void);
+/* Off: every draw in the general program with all its passes, for the same picture. */
+void nw_vu_shortcuts(bool on);
 NwVuProgram nw_vu_program(const char *package);
 /* MSCAL 0x302: skin in tri, skinxuv in xformuv, sknglass in glass; NW_VU_PROGRAMS for the other packages. */
 NwVuProgram nw_vu_skin_program(const char *package);
 /* Palette and weights on texture units 3 and 4, the geom's deltas on unit 5. */
-void nw_vu_skin(NwVuProgram program, uint32_t joints, uint32_t weights, uint32_t nweights);
+void nw_vu_skin(uint32_t joints, uint32_t weights, uint32_t nweights);
 void nw_vu_silhouette(bool skin, const float lv[16], uint32_t joints);
 /* water's and wateruv's VU 0x1B2-0x1D1: the 32 waves a vertex picks by its normal's y, until the next table. */
 void nw_vu_waves(const float waves[32][4]);
 /* ptl's VU 0x3C-0xBF: the effect list as NwPtlList holds it. */
-void nw_vu_ptl(NwVuProgram program, const uint32_t image[132][4]);
+void nw_vu_ptl(const uint32_t image[132][4]);
 NwVuProgram nw_vu_particle_program(const NwVuTexture *texture, const NwMtlState *state);
 /* One particle per instance, from the byte offset on. */
 void nw_vu_ptl_attribs(size_t offset);
@@ -123,17 +148,17 @@ typedef struct NwVuGem {
     int kind, role, panel;
     int viewport[4];
 } NwVuGem;
-void nw_vu_gem(NwVuProgram program, const NwVuGem *g);
-/* Returns the passes its alpha test draws the triangles in. */
+void nw_vu_gem(const NwVuGem *g);
+/* Returns the passes its alpha test draws the triangles in; those below are of the last program used. */
 uint32_t nw_vu_use(NwVuProgram program, const NwVuObject *o, const NwVuMaterial *m, NwMtlPass pass[2]);
 /* Whether the target keeps the alpha the passes write (a PSMCT24 frame does not). */
 void nw_vu_alpha_writes(bool on);
 void nw_vu_filter(NwTexFilter filter);
-void nw_vu_pass(NwVuProgram program, const NwVuMaterial *m, const NwMtlPass *pass);
+void nw_vu_pass(const NwVuMaterial *m, const NwMtlPass *pass);
 void nw_vu_texture(NwVuTexture *tex, const NwTex *t);
 void nw_vu_texture_free(NwVuTexture *tex);
-/* Lazily expands a particle texture's palette; keeps GS alpha (0x80 = 1), including values above 0x80. */
-bool nw_vu_texture_rgba(NwVuTexture *tex, const NwTex *t);
+/* Makes its indices for another CLUT; false without a palette. */
+bool nw_vu_texture_index(NwVuTexture *tex, const NwTex *t);
 void nw_vu_attribs(void);
 void nw_vu_sprite_attribs(void);
 void nw_vu_skin_attribs(void);

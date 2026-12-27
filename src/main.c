@@ -11,14 +11,19 @@
 #include "frontend/ui.h"
 #include "frontend/wizard.h"
 #include "gfx/gl.h"
+#include "gfx/vu.h"
+#include "platform/androidlower.h"
+#include "platform/androidupdate.h"
 #include "platform/buildid.h"
 #include "platform/crash.h"
 #include "platform/discord.h"
+#include "platform/launcher.h"
 #include "platform/log.h"
 #include "platform/paths.h"
 #include "platform/platform.h"
 #include "platform/previewsync.h"
 #include "platform/prompts.h"
+#include "platform/touch.h"
 #include "platform/update.h"
 #include "vfs/extract.h"
 #ifdef NW_WITH_GAME
@@ -26,21 +31,28 @@
 #include "frontend/cheatpanel.h"
 #include "frontend/controlpanel.h"
 #include "frontend/debug.h"
+#include "frontend/menulink.h"
 #include "frontend/profiles.h"
+#include "frontend/rowpanel.h"
 #include "frontend/saveexport.h"
 #include "frontend/saveimport.h"
 #include "frontend/settings.h"
+#include "frontend/touchpaint.h"
 #include "frontend/video.h"
 #include "gameplay/gameplay.h"
 #include "gameplay/holiday.h"
+#include "gameplay/menupaint.h"
 #include "gameplay/minigame.h"
 #include "gameplay/previews.h"
+#include "gameplay/vehiclehints.h"
 #include "gfx/backend.h"
 #include "gfx/gsc.h"
+#include "gfx/lowerview.h"
 #include "gfx/view.h"
 #include "platform/audio.h"
 #include "platform/input.h"
 #include "port/capture.h"
+#include "port/statehash.h"
 #include "port/disc.h"
 #include "port/dump.h"
 #include "port/game.h"
@@ -48,7 +60,6 @@
 #include "port/rev.h"
 #include "port/level.h"
 #include "port/padscript.h"
-#include "port/options.h"
 #include "port/presence.h"
 #include "port/savemenu.h"
 #include "port/saves.h"
@@ -63,19 +74,43 @@
 #include "vfs/vfs.h"
 #endif
 
+#ifdef SDL_PLATFORM_ANDROID
+#define NW_BOOT_DESKTOP false
+#else
+#define NW_BOOT_DESKTOP true
+#endif
+
 static const char *nw_log_arg, *nw_log_file_arg;
+static bool nw_log_opened;
 static bool nw_gl_debug_arg;
+
+typedef struct NwPrinted {
+    const char *step;
+    int percent;
+} NwPrinted;
 
 static bool nw_print_progress(void *user, uint64_t done, uint64_t total)
 {
-    int *percent = user;
+    NwPrinted *p = user;
     int now = total ? (int)(done * 100 / total) : 100;
-    if (now != *percent) {
-        *percent = now;
-        printf("\r  %3d%%  %llu / %llu MB", now, (unsigned long long)(done >> 20), (unsigned long long)(total >> 20));
+    if (now != p->percent) {
+        p->percent = now;
+        if (nw_launcher_on()) {
+            printf("progress %d.%02d %s\n", now / 100, now % 100, p->step);
+        } else {
+            printf("\r  %3d%%  %llu / %llu MB", now, (unsigned long long)(done >> 20),
+                   (unsigned long long)(total >> 20));
+        }
         fflush(stdout);
     }
     return true;
+}
+
+static void nw_print_end(const NwPrinted *p)
+{
+    if (p->percent >= 0 && !nw_launcher_on()) {
+        printf("\n");
+    }
 }
 
 /* --data-dir, else <exe dir>/user/ in portable mode, else the pref path. */
@@ -96,7 +131,7 @@ static int nw_import(const char *image, const char *data_dir)
 {
     NwDisc disc;
     NwIso iso;
-    int percent = -1;
+    NwPrinted check = { "Checking the imported disc", -1 }, copy = { "Importing your disc", -1 };
     char *root = nw_data_root(data_dir);
     if (!root) {
         return 1;
@@ -104,12 +139,16 @@ static int nw_import(const char *image, const char *data_dir)
 
     printf("Importing %s\n", image);
     const NwManifest *m = NULL;
+    bool current = false;
     if (nw_disc_open(&disc, image)) {
         if (nw_iso_index(&iso, &disc)) {
             printf("  %s, %u sectors, %u files\n", nw_disc_format_name(disc.format), disc.sectors, iso.count);
-            m = nw_extract_disc(&disc, &iso, nw_disc_manifests, root, nw_print_progress, &percent);
-            if (percent >= 0) {
-                printf("\n");
+            m = nw_extract_current(&disc, &iso, nw_disc_manifests, root, nw_print_progress, &check);
+            nw_print_end(&check);
+            current = m != NULL;
+            if (!current) {
+                m = nw_extract_disc(&disc, &iso, nw_disc_manifests, root, nw_print_progress, &copy);
+                nw_print_end(&copy);
             }
             nw_iso_free(&iso);
         }
@@ -117,7 +156,7 @@ static int nw_import(const char *image, const char *data_dir)
     }
     bool ok = m != NULL;
     if (ok) {
-        printf("Imported %s into %s" NW_DISC_DIR "/\n", m->name, root);
+        printf("%s %s into %s" NW_DISC_DIR "/\n", current ? "Already imported" : "Imported", m->name, root);
     } else {
         fflush(stdout);
         fprintf(stderr, NW_APP_NAME ": import failed: %s\n", SDL_GetError());
@@ -128,7 +167,7 @@ static int nw_import(const char *image, const char *data_dir)
 
 static int nw_verify(const char *data_dir)
 {
-    int percent = -1;
+    NwPrinted check = { "Checking the imported disc", -1 };
     char *root = nw_data_root(data_dir);
     if (!root) {
         return 1;
@@ -136,10 +175,8 @@ static int nw_verify(const char *data_dir)
 
     printf("Verifying %s" NW_DISC_DIR "/\n", root);
     const NwManifest *m = nw_extract_manifest(root, nw_disc_manifests);
-    bool ok = m && nw_extract_verify(root, m, nw_print_progress, &percent);
-    if (percent >= 0) {
-        printf("\n");
-    }
+    bool ok = m && nw_extract_verify(root, m, nw_print_progress, &check);
+    nw_print_end(&check);
     if (ok) {
         printf("All files match %s\n", m->name);
     } else {
@@ -553,6 +590,7 @@ static char *nw_game_argv[] = { nw_game_arg0, NULL };
 
 #define NW_BOOT_CHECK_MS 30000         /* --boot-check's watchdog; at the hardware speed BGLoadSfx alone takes 13 s */
 #define NW_GAME_PARK_MS 1000
+#define NW_GAME_HOLD_MS 300
 #define NW_SCENE_CHECK_FRAMES 3
 #define NW_CAPTURE_MS 300000
 #define NW_DUMP_MS 3600000
@@ -560,14 +598,18 @@ static char *nw_game_argv[] = { nw_game_arg0, NULL };
 #define NW_SETTINGS_SAVE_MS 1000       /* how long settings stay unchanged before they are saved */
 
 static const char *nw_run_level;
+static int nw_run_resume = -1;
 static const char *nw_pad_script;
+static bool nw_run_nhanced; /* a new settings file's game */
+static const char *nw_state_hash;
+static const char *nw_lower_dir;
 static const char *nw_overlays[NW_VFS_OVERLAYS]; /* the later wins */
 static int nw_overlay_count;
 
 /* --pad-script and --revision 1.03 play the retail game: no [game] switches. */
 static bool nw_run_retail(void)
 {
-    return nw_pad_script || !nw_rev;
+    return (nw_pad_script && !nw_run_nhanced) || !nw_rev;
 }
 
 /* also in retail runs: draw only */
@@ -575,6 +617,31 @@ static void nw_holiday_forced_on(void)
 {
     if (nw_holiday_forced() > 0) {
         nw_profile_apply(&(NwProfile){ .holiday = true });
+    }
+}
+
+#define NW_BOOT_LOWER_WIDTH 1240
+#define NW_BOOT_LOWER_HEIGHT 1080
+
+static void nw_boot_lower(void *user, const NwSoftImage *picture)
+{
+    static int count;
+    char *path = NULL;
+    SDL_Surface *s = SDL_CreateSurfaceFrom(picture->w, picture->h, SDL_PIXELFORMAT_RGBA32, picture->rgba,
+                                           picture->w * 4);
+    if (!s || SDL_asprintf(&path, "%s/%04d.png", (const char *)user, count++) < 0 || !SDL_SavePNG(s, path)) {
+        nw_log_error(NW_LOG_GFX, "--lower-screen %s: %s", (const char *)user, SDL_GetError());
+    }
+    SDL_free(path);
+    SDL_DestroySurface(s);
+}
+
+static void nw_boot_lower_start(void)
+{
+    nw_android_lower_start();
+    if (nw_lower_dir) {
+        nw_lowerview_start(nw_boot_lower, (void *)nw_lower_dir);
+        nw_lowerview_size(NW_BOOT_LOWER_WIDTH, NW_BOOT_LOWER_HEIGHT);
     }
 }
 
@@ -666,10 +733,18 @@ static int nw_boot_prepare(const char *data_dir, NwClockMode mode, bool hardware
         nw_log_error(NW_LOG_APP, "--level %s: no such level on the disc", nw_run_level);
         return 2;
     }
+    if (nw_run_nhanced && !nw_rev) {
+        nw_log_error(NW_LOG_APP, "--nhanced: not with --revision 1.03");
+        return 2;
+    }
+    if (nw_run_resume >= 0 && !nw_run_level && !nw_pad_script) {
+        nw_level_resume(nw_run_resume);
+    }
     if (nw_pad_script && !nw_pad_script_start(&vfs, nw_pad_script, nw_level_final(), hz)) {
         nw_log_error(NW_LOG_APP, "--pad-script %s: %s", nw_pad_script, SDL_GetError());
         return 2;
     }
+    nw_boot_lower_start();
     return 0;
 }
 
@@ -722,6 +797,7 @@ static bool nw_game_parked(void)
         nw_saves_finish();
         nw_autosave_finish();
         nw_save_worker_shutdown();
+        nw_lowerview_stop();
     }
     return true;
 }
@@ -754,6 +830,16 @@ static int nw_boot_check(const char *data_dir, int vblanks, int loads, NwClockMo
     if (code) {
         return code;
     }
+    if (nw_state_hash && !nw_state_hash_start(nw_state_hash, loads ? 0 : vblanks)) {
+        fprintf(stderr, NW_APP_NAME ": --state-hash %s: cannot be written\n", nw_state_hash);
+        return 2;
+    }
+    if (nw_run_nhanced) {
+        NwSettings settings;
+        nw_settings_defaults(&settings);
+        NwProfile game = nw_settings_profile(&settings);
+        nw_profile_apply(&game);
+    }
     nw_stub_set_continue(true);
     nw_ee_park_after((unsigned)loads);
     if (!nw_game_start(nw_game_main, 1, nw_game_argv)) {
@@ -771,7 +857,7 @@ static int nw_boot_check(const char *data_dir, int vblanks, int loads, NwClockMo
             swapped = true;
             first = edge;
         }
-        if (!loads && swapped && edge - first >= (uint64_t)vblanks) {
+        if (!loads && swapped && edge - first >= (uint64_t)vblanks && nw_state_hash_done()) {
             break;
         }
         state = nw_game_state();
@@ -781,6 +867,7 @@ static int nw_boot_check(const char *data_dir, int vblanks, int loads, NwClockMo
     bool reached = loads ? swapped && ended >= (unsigned)loads : swapped && edge - first >= (uint64_t)vblanks;
     bool parked = nw_game_parked();
     state = nw_game_state();
+    nw_state_hash_stop();
     fflush(stderr);
     if (swapped) {
         printf("boot-check: %s at vblank %llu, %llu frames by vblank %llu\n",
@@ -830,6 +917,15 @@ static bool nw_window_open(NwPlatform *p, const char *data_dir)
     return nw_platform_init(p, NW_APP_NAME, 1280, 720) && nw_window_ready(p, data_dir);
 }
 
+static bool nw_window_restore(NwPlatform *p)
+{
+    if (nw_platform_gl_restore(p) && nw_debug_restore() && nw_backend_restore()) {
+        return true;
+    }
+    nw_log_error(NW_LOG_GL, "no new context: %s", SDL_GetError());
+    return false;
+}
+
 static void nw_window_close(NwPlatform *p)
 {
     nw_debug_shutdown();
@@ -856,24 +952,10 @@ static void nw_boot_store(const char *data_dir, const NwSettings *s, int fog_kep
     nw_boot_settings(data_dir, &stored, true);
 }
 
-/* Master and Voice are the port's buses; Music and SFX are the game's volumes, which its options menu writes too. */
 static void nw_boot_audio(void *user)
 {
-    NwSettings *s = user;
-    int music = nw_options_volume(true), sfx = nw_options_volume(false);
-
-    nw_debug_heading("Volume");
-    nw_debug_slider_int("Master", &s->master_volume, 0, 100);
-    if (nw_debug_slider_int("Music", &music, 0, 100)) {
-        nw_options_set_volume(true, music);
-    }
-    if (nw_debug_slider_int("SFX", &sfx, 0, 100)) {
-        nw_options_set_volume(false, sfx);
-    }
-    nw_debug_slider_int("Voice", &s->voice_volume, 0, 100);
-    nw_debug_heading("Subtitles");
-    nw_debug_checkbox("Subtitles", &s->subtitles);
-    nw_debug_checkbox("Subtitles on title screen", &s->title_subtitles);
+    (void)user;
+    nw_rowpanel_draw("Settings/Audio", NULL, NULL);
 }
 
 static const char *const nw_movement_profiles[] = { "Retail", "N. Hanced", "Custom" };
@@ -1084,29 +1166,10 @@ static void nw_boot_time_trial(void *user)
 #undef NW_BOOT_VALUE_ITEM
 #undef NW_BOOT_PERCENT_ITEM
 
-static void nw_boot_menu(const char *menu, NwSettings *s, bool presence)
-{
-    size_t count;
-    const NwMenuEntry *e = nw_settings_menu(&count);
-    for (size_t i = 0; i < count; i++, e++) {
-        if (SDL_strcmp(e->menu, menu) != 0 || (e->shown == NW_MENU_PLAY && !presence) ||
-            (e->shown == NW_MENU_NUWORLD && nw_run_retail())) {
-            continue;
-        }
-        if (e->field == NW_MENU_SECTION) {
-            nw_debug_section(menu, e->label);
-        } else {
-            nw_debug_toggle(menu, e->label, (bool *)((char *)s + e->field));
-        }
-    }
-}
-
 static void nw_boot_camera(void *user)
 {
-    NwSettings *s = user;
-
-    nw_debug_slider_int("Jump stability %", &s->camera_stability, 0, 100);
-    nw_debug_tooltip("0 follows the jump as the PS2, 100 holds the height until he lands");
+    (void)user;
+    nw_rowpanel_draw("Gameplay/Camera", NULL, NULL);
     if (nw_run_retail()) {
         nw_debug_text("this run plays retail: changes take effect at the next start");
     }
@@ -1195,11 +1258,109 @@ static void nw_boot_fatal(SDL_Window *window, const char *data_dir)
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, NW_APP_NAME, msg, window);
 }
 
+typedef struct NwBootRest {
+    const char *data_dir;
+    NwSettings *settings;
+    const NwSettings *applied;
+    int fog_kept;
+    bool unsaved, ended;
+    SDL_PathInfo stored;
+} NwBootRest;
+
+static SDL_PathInfo nw_boot_stored(const char *data_dir)
+{
+    SDL_PathInfo info = { 0 };
+    char *root = nw_data_root(data_dir), *path = NULL;
+    if (root && SDL_asprintf(&path, "%s" NW_PATHS_SETTINGS, root) >= 0) {
+        SDL_GetPathInfo(path, &info);
+    }
+    SDL_free(path);
+    SDL_free(root);
+    return info;
+}
+
+static void nw_boot_keep(NwBootRest *r)
+{
+    if (!nw_game_hold(NW_GAME_HOLD_MS)) {
+        nw_log_warn(NW_LOG_GAME, "the game thread did not rest within %d ms", NW_GAME_HOLD_MS);
+    }
+    nw_menulink_finish();
+    if (r->unsaved || !nw_settings_equal(r->settings, r->applied)) {
+        nw_boot_store(r->data_dir, r->settings, r->fog_kept);
+        r->unsaved = false;
+    }
+}
+
+static void nw_boot_installs(void *user)
+{
+    nw_boot_keep(user);
+    nw_game_release();
+}
+
+static bool SDLCALL nw_boot_rest(void *user, SDL_Event *event)
+{
+    NwBootRest *r = user;
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+        nw_input_release();
+        nw_boot_keep(r);
+        r->stored = nw_boot_stored(r->data_dir);
+        nw_log_info(NW_LOG_APP, "in the background");
+    } else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        nw_log_info(NW_LOG_APP, "in the foreground");
+        const SDL_PathInfo now = nw_boot_stored(r->data_dir);
+        if (now.type == SDL_PATHTYPE_FILE && (now.modify_time != r->stored.modify_time || now.size != r->stored.size)) {
+            nw_log_info(NW_LOG_APP, "settings: changed from outside");
+            nw_settings_defaults(r->settings);
+            nw_boot_settings(r->data_dir, r->settings, false);
+            r->fog_kept = -1;
+        }
+        nw_game_release();
+    } else if (event->type == SDL_EVENT_TERMINATING) {
+        r->ended = true;
+    }
+    return true;
+}
+
+static void nw_boot_back(SDL_Window *window)
+{
+    NwPresenceSnap snap;
+    if (nw_debug_open()) {
+        nw_debug_show(false);
+        return;
+    }
+    if (nw_touch_leave()) {
+        return;
+    }
+    nw_presence_poll(&snap);
+    if (nw_presence_on_title(&snap)) {
+        SDL_MinimizeWindow(window);
+    } else {
+        nw_input_tap(snap.paused || snap.menu != -1 ? NW_PAD_TRIANGLE : NW_PAD_START);
+    }
+}
+
+static void nw_boot_touch(SDL_Window *window, NwTouchOptions *o, const NwPresenceSnap *snap)
+{
+    int width, height;
+    if (!nw_touch_enabled() || !SDL_GetWindowSize(window, &width, &height)) {
+        return;
+    }
+    const float density = SDL_GetWindowDisplayScale(window);
+    nw_touch_placed(o->place);
+    nw_touch_set_options(o);
+    nw_touch_set_screen(width, height, density > 0.0f ? density : 1.0f);
+    nw_touch_scene(snap->paused, snap->valid && !snap->paused && snap->menu == -1 && snap->vehicle == -1,
+                   snap->valid ? snap->level * 0x100 + snap->vehicle : 0);
+    const float high = SDL_min((float)width * 480.0f / (float)(height * nw_wide_width()), 1.0f);
+    nw_touch_offer(nw_presence_on_title(snap) && nw_update_shown().notice != NW_UPDATE_QUIET ? high : 0.0f);
+    nw_vehicle_hints_centre(nw_touch_shown());
+}
+
 /* -1 takes settings.toml's; window: the setup's to take over (it keeps the keyboard focus), NULL to open one. */
 static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPlatform *window)
 {
     char *root = nw_data_root(data_dir);
-    if (root && !nw_log_file_arg && !nw_log_open(root)) {
+    if (root && !nw_log_file_arg && !nw_log_opened && !nw_log_open(root)) {
         nw_log_error(NW_LOG_APP, "%s%s: %s", root, NW_PATHS_LOG, SDL_GetError());
     }
     SDL_free(root);
@@ -1232,7 +1393,9 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     }
     nw_crash_arm();
 #ifndef __PROSPERO__
-    nw_update_cleanup(SDL_GetBasePath());
+    char *home = nw_update_home();
+    nw_update_cleanup(home);
+    SDL_free(home);
 #endif
     nw_platform_gl_debug(settings.gl_debug || nw_gl_debug_arg);
     if (SDL_strcmp(settings.gpu, "auto") != 0) {
@@ -1268,17 +1431,19 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         NwProfile profile = nw_settings_profile(&settings);
         nw_profile_apply(&profile);
     }
+    nw_rowpanel_start(&settings, presence, !nw_run_retail());
     nw_wide_set(nw_video_start(&platform, &settings), settings.hud);
-    nw_debug_panel("Settings", "Audio", nw_boot_audio, &settings, false);
-    nw_control_panel_start(&settings.controls);
-    nw_boot_menu("Settings/System", &settings, presence);
-    nw_debug_panel("Gameplay", "Camera", nw_boot_camera, &settings, false);
+    nw_menulink_start(&settings, presence);
+    nw_debug_panel("Settings", "Audio", nw_boot_audio, NULL, false);
+    nw_control_panel_start(&settings);
+    nw_rowpanel_menu("Settings/System");
+    nw_debug_panel("Gameplay", "Camera", nw_boot_camera, NULL, false);
     if (!nw_run_retail()) {
         nw_cheat_panel_start();
     }
-    nw_boot_menu("Gameplay", &settings, presence);
-    nw_boot_menu("Extras", &settings, presence);
-    nw_boot_menu("Time Trials", &settings, presence);
+    nw_rowpanel_menu("Gameplay");
+    nw_rowpanel_menu("Extras");
+    nw_rowpanel_menu("Time Trials");
     nw_debug_section("N. Hanced Movement", "Characters");
     nw_debug_panel_key("N. Hanced Movement", "Crash", SDL_SCANCODE_F2, nw_boot_movement, &settings);
     nw_debug_panel_key("N. Hanced Movement", "Coco", SDL_SCANCODE_F10, nw_boot_coco, &settings);
@@ -1307,22 +1472,27 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         char *root = nw_data_root(data_dir);
         char *saves = root ? nw_paths_dir(root, NW_PATHS_SAVES, false) : NULL;
         nw_saveimport_start(platform.window, saves);
-        nw_saveexport_start(platform.window, saves, nw_shim_file_vfs());
+        if (NW_BOOT_DESKTOP) {
+            nw_saveexport_start(platform.window, saves, nw_shim_file_vfs());
+        }
         SDL_free(saves);
         SDL_free(root);
     }
-    nw_boot_menu("Debug", &settings, presence);
+    nw_rowpanel_menu("Debug");
     nw_backend_debug_menu();
+    nw_debug_action("Debug", "Lose the Graphics Context", SDL_SCANCODE_UNKNOWN, nw_platform_gl_lose, NULL);
     {
         char *root = nw_data_root(data_dir);
         nw_help_start(platform.window, root);
         SDL_free(root);
     }
     NwSettings applied = settings;
-    bool unsaved = false;
+    NwBootRest rest = { .data_dir = data_dir, .settings = &settings, .applied = &applied, .fog_kept = -1 };
     uint64_t changed = 0;
     nw_audio_set_buses(settings.master_volume, settings.voice_volume);
     nw_input_set_controls(&settings.controls);
+    nw_touch_enable(!NW_BOOT_DESKTOP);
+    nw_input_start();
     if (!nw_audio_open()) {
         nw_log_warn(NW_LOG_AUDIO, "no sound: %s", SDL_GetError());
     }
@@ -1333,11 +1503,12 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         nw_window_close(&platform);
         return 1;
     }
-    if (presence && !nw_discord_start(&(NwDiscordConfig){ .app_id = NW_DISCORD_APP_ID })) {
+    if (presence && NW_BOOT_DESKTOP && !nw_discord_start(&(NwDiscordConfig){ .app_id = NW_DISCORD_APP_ID })) {
         nw_log_warn(NW_LOG_NET, "discord: %s", SDL_GetError());
     }
     nw_discord_enable(settings.discord && presence);
-    nw_update_enable(presence && settings.updates, nw_build_version);
+    nw_update_enable(presence && NW_BOOT_DESKTOP && settings.updates, nw_build_version);
+    nw_android_update_enable(presence && settings.updates);
     if (presence && !nw_run_retail()) {
         char *root = nw_data_root(data_dir);
         if (root) {
@@ -1350,8 +1521,9 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     SDL_SetWindowTitle(platform.window, title);
     uint64_t presented = 0;
     NwPacer pacer = { 0 };
-    int fog_kept = -1;
     bool running = true;
+    nw_game_on_hold(nw_gameplay_rest);
+    SDL_AddEventWatch(nw_boot_rest, &rest);
     while (running) {
         nw_pacer_wait(&pacer, nw_video_fps(&settings));
         SDL_Event event;
@@ -1359,11 +1531,25 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
             if (!nw_debug_event(&event) && event.type == SDL_EVENT_QUIT) {
                 running = false;
             }
+            if (event.type == SDL_EVENT_RENDER_DEVICE_RESET && !nw_window_restore(&platform)) {
+                running = false;
+                break;
+            }
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == NW_INPUT_BACK &&
+                !event.key.repeat && !nw_input_listens()) {
+                nw_boot_back(platform.window);
+            }
             nw_input_event(&event);
             nw_video_event(&event);
             nw_profiles_event(&event);
         }
-        nw_input_poll(!nw_debug_wants_keyboard());
+        if (rest.ended) {
+            break;
+        }
+        if (nw_input_knocked() && !NW_BOOT_DESKTOP) {
+            nw_debug_show(!nw_debug_open());
+        }
+        nw_input_poll(!nw_debug_wants_keyboard(), nw_debug_open());
         if (nw_game_state() == NW_GAME_FATAL) {
             nw_discord_stop();
             nw_boot_fatal(platform.window, data_dir);
@@ -1371,15 +1557,18 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         }
         NwPresenceSnap snap;
         nw_presence_poll(&snap);
+        nw_boot_touch(platform.window, &settings.touch, &snap);
         if (snap.valid) {
-            nw_settings_level_fog(&settings, snap.cutmovie == 0 ? -1 : snap.level, &fog_kept);
+            nw_settings_level_fog(&settings, snap.cutmovie == 0 ? -1 : snap.level, &rest.fog_kept);
         }
+        nw_menulink_frame(SDL_GetTicks());
         if (!nw_settings_equal(&settings, &applied)) {
             if (settings.discord != applied.discord) {
                 nw_discord_enable(settings.discord);
             }
             if (settings.updates != applied.updates) {
-                nw_update_enable(presence && settings.updates, nw_build_version);
+                nw_update_enable(presence && NW_BOOT_DESKTOP && settings.updates, nw_build_version);
+                nw_android_update_enable(presence && settings.updates);
             }
             if (settings.hardware_speed != applied.hardware_speed) {
                 nw_nusound_set_hardware_speed(settings.hardware_speed);
@@ -1387,7 +1576,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
             nw_audio_set_buses(settings.master_volume, settings.voice_volume);
             nw_input_set_controls(&settings.controls);
             nw_video_apply(&settings, &applied);
-            unsaved = true;
+            rest.unsaved = true;
             changed = SDL_GetTicks();
         }
         if (!nw_run_retail() && !nw_settings_profile_equal(&settings, &applied)) {
@@ -1395,9 +1584,9 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
             nw_profile_request(&profile);
         }
         applied = settings;
-        if (unsaved && SDL_GetTicks() - changed >= NW_SETTINGS_SAVE_MS) {
-            nw_boot_store(data_dir, &settings, fog_kept);
-            unsaved = false;
+        if (rest.unsaved && SDL_GetTicks() - changed >= NW_SETTINGS_SAVE_MS) {
+            nw_boot_store(data_dir, &settings, rest.fog_kept);
+            rest.unsaved = false;
         }
         if (presence && SDL_GetTicks() - presented >= 1000) {
             NwActivity activity;
@@ -1408,15 +1597,20 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         if (nw_update_poll(platform.window)) {
             running = false;
         }
+        nw_android_update_frame(nw_presence_on_title(&snap), nw_boot_installs, &rest);
         int width, height;
         nw_display_size(platform.window, &width, &height);
         nw_backend_frame(width, height, settings.interpolation ? nw_game_edge_time() : -1.0);
+        nw_menupaint_scale(nw_backend_scale());
+        nw_touch_paint();
         nw_debug_frame();
         SDL_GL_SwapWindow(platform.window);
     }
+    SDL_RemoveEventWatch(nw_boot_rest, &rest);
     nw_discord_stop();
-    if (unsaved) {
-        nw_boot_store(data_dir, &settings, fog_kept);
+    nw_menulink_finish();
+    if (rest.unsaved || !nw_settings_equal(&settings, &applied)) {
+        nw_boot_store(data_dir, &settings, rest.fog_kept);
     }
     bool parked = nw_game_parked();
     NwGameState state = nw_game_state();
@@ -1707,6 +1901,16 @@ static int nw_setup(const char *data_dir, int max_frames, NwPlatform *window)
         while (SDL_PollEvent(&event)) {
             nw_ui_event(&event);
             nw_wizard_event(wizard, &event);
+            if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
+                if (!nw_platform_gl_restore(&platform) || !nw_ui_restore()) {
+                    nw_log_error(NW_LOG_GL, "no new context: %s", SDL_GetError());
+                    result = NW_WIZARD_QUIT;
+                }
+            }
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_AC_BACK && !NW_BOOT_DESKTOP &&
+                !event.key.repeat) {
+                SDL_MinimizeWindow(platform.window);
+            }
             if (event.type == SDL_EVENT_QUIT) {
                 result = NW_WIZARD_QUIT;
             }
@@ -1777,10 +1981,13 @@ int main(int argc, char *argv[])
              strcmp(argv[i], "--dump") == 0 || strcmp(argv[i], "--dump-dir") == 0 ||
              strcmp(argv[i], "--poke") == 0 || strcmp(argv[i], "--dump-after") == 0 ||
              strcmp(argv[i], "--level") == 0 || strcmp(argv[i], "--pad-script") == 0 ||
+             strcmp(argv[i], "--resume") == 0 ||
+             strcmp(argv[i], "--state-hash") == 0 || strcmp(argv[i], "--lower-screen") == 0 ||
              strcmp(argv[i], "--aspect") == 0 || strcmp(argv[i], "--revision") == 0 ||
              strcmp(argv[i], "--overlay") == 0 || strcmp(argv[i], "--log") == 0 ||
              strcmp(argv[i], "--log-file") == 0 || strcmp(argv[i], "--crash-test") == 0 ||
-             strcmp(argv[i], "--holiday") == 0) &&
+             strcmp(argv[i], "--holiday") == 0 || strcmp(argv[i], "--gl") == 0 ||
+             strcmp(argv[i], "--gl-texels") == 0) &&
             i + 1 >= argc) {
             fprintf(stderr, NW_APP_NAME ": %s needs a value\n", argv[i]);
             return 2;
@@ -1850,8 +2057,16 @@ int main(int argc, char *argv[])
             dump_after = argv[++i];
         } else if (strcmp(argv[i], "--level") == 0) {
             nw_run_level = argv[++i];
+        } else if (strcmp(argv[i], "--resume") == 0) {
+            nw_run_resume = SDL_atoi(argv[++i]);
         } else if (strcmp(argv[i], "--pad-script") == 0) {
             nw_pad_script = argv[++i];
+        } else if (strcmp(argv[i], "--nhanced") == 0) {
+            nw_run_nhanced = true;
+        } else if (strcmp(argv[i], "--state-hash") == 0) {
+            nw_state_hash = argv[++i];
+        } else if (strcmp(argv[i], "--lower-screen") == 0) {
+            nw_lower_dir = argv[++i];
         } else if (strcmp(argv[i], "--overlay") == 0) {
             if (nw_overlay_count == NW_VFS_OVERLAYS) {
                 fprintf(stderr, NW_APP_NAME ": at most %d --overlay folders\n", NW_VFS_OVERLAYS);
@@ -1883,6 +2098,20 @@ int main(int argc, char *argv[])
             nw_log_file_arg = argv[++i];
         } else if (strcmp(argv[i], "--gl-debug") == 0) {
             nw_gl_debug_arg = true;
+        } else if (strcmp(argv[i], "--gl") == 0) {
+            NwGlDialect dialect;
+            if (!nw_gl_parse_dialect(argv[++i], &dialect)) {
+                fprintf(stderr, NW_APP_NAME ": --gl takes 3.3, 4.1 or es\n");
+                return 2;
+            }
+            nw_gl_set_dialect(dialect);
+        } else if (strcmp(argv[i], "--gl-texels") == 0) {
+            int texels = atoi(argv[++i]);
+            if (texels <= 0) {
+                fprintf(stderr, NW_APP_NAME ": --gl-texels takes a positive number of texels\n");
+                return 2;
+            }
+            nw_vu_texel_limit(texels);
         } else if (strcmp(argv[i], "--crash-test") == 0) {
             crash_test = argv[++i];
         }
@@ -1909,6 +2138,10 @@ int main(int argc, char *argv[])
         nw_crash_arm();
         nw_crash_test(crash_test);
     }
+    if ((nw_state_hash || nw_run_nhanced) && !boot_check) {
+        fprintf(stderr, NW_APP_NAME ": --state-hash and --nhanced are for --boot-check\n");
+        return 2;
+    }
     /* The checks, tests and comparisons read the retail disc. */
     if (nw_overlay_count && (boot_check || capture || dump || check_data || check_scenes || check_disc || check_canon ||
                              scene || scene_check || verify || import || import_save || export_card)) {
@@ -1934,6 +2167,9 @@ int main(int argc, char *argv[])
           dump)) {
         char *root = nw_data_root(data_dir);
         bool ask = setup || !root || !nw_extract_has_disc(root);
+        if (ask && root && !NW_BOOT_DESKTOP && !nw_log_file_arg) {
+            nw_log_opened = nw_log_open(root);
+        }
         SDL_free(root);
         int code = ask ? nw_setup(data_dir, max_frames, &window) : -1;
         if (code >= 0) {

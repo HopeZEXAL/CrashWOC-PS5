@@ -11,6 +11,8 @@
 struct NwVfs;
 
 void nw_newlib_init(void);
+/* rand's state, unchanged. */
+uint32_t nw_newlib_rand(void);
 
 /* NULL makes every open fail; closes what is open. */
 void nw_shim_file_init(const struct NwVfs *vfs);
@@ -42,6 +44,7 @@ typedef struct NwPadInput {
 
 /* Any thread; the pad stays idle until the first call. */
 void nw_pad_set(const NwPadInput *in);
+unsigned nw_pad_reads(void);
 /* Any thread: the motors the game set last, the small one 0 or 1, the big one 0-255. */
 void nw_pad_motors(uint8_t *small, uint8_t *big);
 struct nupadframe_s;

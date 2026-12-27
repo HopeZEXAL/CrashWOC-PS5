@@ -4,8 +4,13 @@
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl3.h"
 
+extern "C" {
+#include "gfx/gl.h"
+}
+
 #define NW_UI_FONT_SIZE 20.0f
 #define NW_UI_COMPACT_FONT_SIZE 22.0f
+#define NW_UI_PHONE_HEIGHT 440.0f
 
 /* build/gen/fonts.c, from assets/fonts/ (cmake/embed.cmake). */
 extern "C" const unsigned char nw_font_regular[], nw_font_bold[];
@@ -69,6 +74,13 @@ static void nw_ui_style(float scale)
         c[ImGuiCol_TextLink] = nw_ui_rgb(0xffb35c);
     }
 
+#ifdef SDL_PLATFORM_ANDROID
+    if (nw_ui_compact) {
+        style.TouchExtraPadding = ImVec2(4.0f, 4.0f);
+        style.ScrollbarSize = 26.0f;
+        style.GrabMinSize = 24.0f;
+    }
+#endif
     style.FontSizeBase = nw_ui_compact ? NW_UI_COMPACT_FONT_SIZE : NW_UI_FONT_SIZE;
     style.ScaleAllSizes(scale);
     style.FontScaleDpi = scale;
@@ -79,7 +91,19 @@ static void nw_ui_style(float scale)
 static float nw_ui_content_scale(void)
 {
     float scale = SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(nw_ui_window));
+#ifdef SDL_PLATFORM_ANDROID
+    int height;
+    if (SDL_GetWindowSizeInPixels(nw_ui_window, NULL, &height)) {
+        scale = SDL_min(scale, (float)height / NW_UI_PHONE_HEIGHT);
+    }
+#endif
     return scale > 0.0f ? scale : 1.0f;
+}
+
+/* Dear ImGui's own shaders stop at ES 3.0. */
+static bool nw_ui_gl_init(void)
+{
+    return ImGui_ImplOpenGL3_Init(nw_gl_es() ? "#version 300 es" : nw_gl_glsl());
 }
 
 bool nw_ui_init(NwPlatform *p, bool compact)
@@ -101,7 +125,7 @@ bool nw_ui_init(NwPlatform *p, bool compact)
         ImGui::DestroyContext();
         return SDL_SetError("Dear ImGui could not start");
     }
-    if (!ImGui_ImplOpenGL3_Init("#version 330 core")) {
+    if (!nw_ui_gl_init()) {
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
         return SDL_SetError("Dear ImGui could not start OpenGL");
@@ -117,10 +141,19 @@ void nw_ui_shutdown(void)
     nw_ui_window = NULL;
 }
 
+bool nw_ui_restore(void)
+{
+    ImGui_ImplOpenGL3_Shutdown();
+    while (glGetError() != GL_NO_ERROR) { /* the lost context's names mean nothing in this one */
+    }
+    return nw_ui_gl_init() || SDL_SetError("Dear ImGui could not start OpenGL");
+}
+
 void nw_ui_event(const SDL_Event *e)
 {
     ImGui_ImplSDL3_ProcessEvent(e);
-    if (e->type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || e->type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) {
+    if (e->type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || e->type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
+        e->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
         float scale = nw_ui_content_scale();
         if (scale != nw_ui_scale) {
             nw_ui_style(scale);

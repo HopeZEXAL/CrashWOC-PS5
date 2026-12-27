@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -90,6 +91,47 @@ uint32_t *copy_words(const std::vector<unsigned> &v, size_t *n)
     return w;
 }
 
+/* glslang's automatic bindings skip a sampler it does not trace as live (one handed to a function as an
+ * argument, say) and leave it at binding 0, on top of the default block, while the reflection still lists
+ * it. So each sampler gets its binding written in: the source is preprocessed (its macros may name the
+ * type) and every opaque uniform without a layout gets the next binding of its stage. */
+std::string bind_samplers(const char *source, EShLanguage stage)
+{
+    glslang::TShader pre(stage);
+    setup(pre, &source, stage);
+    std::string out;
+    glslang::TShader::ForbidIncluder includer;
+    if (!pre.preprocess(GetDefaultResources(), 100, ENoProfile, false, false, kMessages, &out, includer)) {
+        return source;
+    }
+    static const std::regex decl(
+        R"((^|[;{}\n])(\s*)uniform\s+((?:(?:lowp|mediump|highp)\s+)?[iu]?sampler\w+)\s+(\w+)\s*(\[\s*(\d+)\s*\])?\s*;)");
+    unsigned next = 0; /* setup()'s shift moves it into the stage's range */
+    std::string result;
+    auto begin = std::sregex_iterator(out.begin(), out.end(), decl);
+    size_t last = 0;
+    for (auto it = begin; it != std::sregex_iterator(); ++it) {
+        const std::smatch &m = *it;
+        result.append(out, last, (size_t)m.position(0) - last);
+        result += m[1].str() + m[2].str() + "layout(binding = " + std::to_string(next) + ") uniform " + m[3].str() +
+                  " " + m[4].str() + m[5].str() + ";";
+        next += m[6].matched ? (unsigned)std::stoul(m[6].str()) : 1u;
+        last = (size_t)(m.position(0) + m.length(0));
+    }
+    result.append(out, last, std::string::npos);
+    if (next == 0) {
+        return result;
+    }
+    /* GLSL 3.30 takes a binding layout with 420pack */
+    size_t version = result.find("#version");
+    size_t eol = version == std::string::npos ? std::string::npos : result.find('\n', version);
+    const char *ext = "#extension GL_ARB_shading_language_420pack : enable\n";
+    if (eol == std::string::npos) {
+        return std::string(ext) + result;
+    }
+    return result.insert(eol + 1, ext);
+}
+
 } // namespace
 
 extern "C" int nwgl_glsl_check(int fragment, const char *source, char *log, size_t log_size)
@@ -111,8 +153,10 @@ extern "C" int nwgl_glsl_link(const char *vs, const char *fs, NwglProgramInfo *o
     init_once();
     memset(out, 0, sizeof(*out));
     glslang::TShader vsh(EShLangVertex), fsh(EShLangFragment);
-    setup(vsh, &vs, EShLangVertex);
-    setup(fsh, &fs, EShLangFragment);
+    const std::string vs_bound = bind_samplers(vs, EShLangVertex), fs_bound = bind_samplers(fs, EShLangFragment);
+    const char *vs_src = vs_bound.c_str(), *fs_src = fs_bound.c_str();
+    setup(vsh, &vs_src, EShLangVertex);
+    setup(fsh, &fs_src, EShLangFragment);
     if (!vsh.parse(GetDefaultResources(), 100, false, kMessages)) {
         set_log(log, log_size, std::string("vertex: ") + vsh.getInfoLog());
         return 0;

@@ -6,6 +6,7 @@
 #include "nucore/nuerror.h"
 #include "nu3d/nuvport.h"
 #include "gameplay/gameplay.h"
+#include "gameplay/lowerscreen.h"
 #include "nups2/ps2video.h"
 #include "port/capture.h"
 #include "port/dump.h"
@@ -14,6 +15,7 @@
 #include "port/level.h"
 #include "port/presence.h"
 #include "port/ps2video.h"
+#include "port/statehash.h"
 #include "port/trace.h"
 #include "shim/shim.h"
 
@@ -148,6 +150,7 @@ void nw_vblank_deliver(unsigned edges)
     }
     for (unsigned i = 0; i < edges; i++) {
         nw_dump_vblank(nuvideo_global_vbcnt - (int)(edges - i) + 1);
+        nw_state_hash_vblank();
         int vbs = SDL_GetAtomicInt(&nw_vbs_intc);
         if (vbs & NW_INTC_HOOKED) {
             if (vbs & NW_INTC_MASKED) {
@@ -558,6 +561,7 @@ int NuPs2ScreenSwap(int vsync)
         nw_gameplay_swap();
         nw_level_poll();
         nw_presence_swap();
+        nw_lowerscreen_swap();
     } else {
         half_offset = 1;
     }

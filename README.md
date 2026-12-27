@@ -70,7 +70,10 @@ again: your data is not touched.
 
 The DualSense works as the PS2 pad. Clicking the touchpad is **SELECT**.
 
-**L3 + R3** (both sticks pressed in) opens the settings menu at any time:
+**OPTIONS** pauses the game. The pause menu has **Options** (video, audio, controls with button remapping,
+gameplay, extras, time trials and system), a **level select** and your progress.
+
+**L3 + R3** (both sticks pressed in) opens the debug menu at any time, with N. Hanced Movement, saves and help:
 
 | Button | In the menu |
 |---|---|
@@ -87,6 +90,7 @@ Settings save by themselves a second after you change them.
 **On by default:**
 
 - The logos and intro are skipped: the game starts at the PS2 title screen
+- NuWorld's pause menu, with Options, button remapping, a level select and a progress card
 - Full-screen 16:9 picture, 400 % draw distance, lighter fog, no distance blur or heat haze, enhanced gems and
   relics, frame interpolation (NuWorld's video defaults)
 - Fixes for PS2 bugs (a body slam that starts on the ground, missed exit portals while sliding, invisible spots in
@@ -105,6 +109,7 @@ Settings save by themselves a second after you change them.
 - Air indicator (Gameplay); turning relic and 8-letter names on time trial records (Time Trials); holiday
   decorations and the Warp Room teaser gem (Extras)
 - The minigame from a September 2001 prototype, played on loading screens (Extras)
+- The PS2's pause screen in place of NuWorld's (debug menu: Settings → System → Native menus)
 - No disc or sound loading delays (the PS2's are copied by default)
 - The full intro with logos (Retail menu)
 

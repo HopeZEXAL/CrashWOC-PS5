@@ -1,4 +1,4 @@
-/* Render thread, with a current GL 3.3 context. */
+/* Render thread, with a current GL context (src/gfx/gl.h). */
 #ifndef NUWORLD_GFX_BACKEND_H
 #define NUWORLD_GFX_BACKEND_H
 
@@ -7,6 +7,13 @@
 #include "gfx/packet.h"
 
 #define NW_BACKEND_SCALE_MAX 8
+#ifdef __APPLE__
+#define NW_BACKEND_SCALE_AUTO 4 /* the most auto takes: a MacBook is too slow for every pixel of its display */
+#elif defined(__ANDROID__)
+#define NW_BACKEND_SCALE_AUTO 3
+#else
+#define NW_BACKEND_SCALE_AUTO NW_BACKEND_SCALE_MAX
+#endif
 
 typedef struct NwRenderOptions {
     int scale; /* every surface's pixels across a GS pixel, 1-NW_BACKEND_SCALE_MAX; 0 = auto: the shown height */
@@ -19,6 +26,8 @@ bool nw_backend_init(void);
 /* Wireframe and Screenshot, registered after the caller's own debug menus. */
 void nw_backend_debug_menu(void);
 void nw_backend_shutdown(void);
+/* In a new context after the old one was lost: uploads everything again. What the game drew into targets is gone. */
+bool nw_backend_restore(void);
 /* Taken at the next frame. */
 void nw_backend_set_options(const NwRenderOptions *o);
 int nw_backend_scale(void);

@@ -891,7 +891,8 @@ static void test_atest(void)
     attrib[0] &= ~15u;
     CHECK(!nw_mtl_state(attrib, 0, 0, 0).ate);
     static const NwMtlPass second[4] = {
-        { 0 }, { true, true, true, false }, { true, false, false, true }, { true, true, false, false },
+        { 0 }, { true, true, true, false, false }, { true, false, false, true, false },
+        { true, true, false, false, false },
     };
     NwMtlPass pass[2];
     for (uint8_t afail = 0; afail < 4; afail++) {
@@ -908,6 +909,44 @@ static void test_atest(void)
     s.atst = 5;
     s.ate = false;
     CHECK(nw_mtl_passes(&s, pass) == 1);
+}
+
+/* 1 colour, 2 alpha, 4 Z */
+static int written(const NwMtlState *s, const NwMtlPass *pass, uint32_t n, int a, bool keeps)
+{
+    static const int ge = 5;
+    int out = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        bool passes = s->atst == 0 ? false : s->atst == 2 ? a < s->aref : s->atst == ge ? a >= s->aref : a != s->aref;
+        if (pass[i].all || passes != pass[i].failed) {
+            out |= pass[i].rgb | (pass[i].alpha && keeps) << 1 | pass[i].z << 2;
+        }
+    }
+    return out;
+}
+
+static void test_trim(void)
+{
+    static const uint8_t tests[] = { 0, 2, 5, 7 };
+    static const int range[][2] = { { 0, 255 },   { 0, 0 },    { 100, 100 }, { 0, 99 },
+                                    { 101, 255 }, { 99, 101 }, { 128, 128 } };
+    unsigned fewer = 0;
+    for (unsigned i = 0; i < 4 * 4 * 2 * 2; i++) {
+        NwMtlState s = { .ate = true, .atst = tests[i & 3], .aref = 100, .afail = i >> 2 & 3, .zmsk = i >> 4 & 1 };
+        bool keeps = i >> 5 & 1;
+        for (size_t r = 0; r < SDL_arraysize(range); r++) {
+            NwMtlPass whole[2], pass[2];
+            uint32_t n = nw_mtl_passes(&s, whole);
+            memcpy(pass, whole, sizeof(pass));
+            uint32_t left = nw_mtl_trim(&s, pass, n, range[r][0], range[r][1], keeps);
+            CHECK(left <= n);
+            fewer += left < n;
+            for (int a = range[r][0]; a <= range[r][1]; a++) {
+                CHECK(written(&s, whole, n, a, keeps) == written(&s, pass, left, a, keeps));
+            }
+        }
+    }
+    CHECK(fewer > 0);
 }
 
 static void test_package(void)
@@ -985,6 +1024,35 @@ static void test_packet(void)
     CHECK(nw_gpu_take(5, &jobs, &cap) == 1 && jobs[0].op == NW_GPU_FREE_TEX && jobs[0].obj == &tex);
     CHECK(nw_gpu_take(5, &jobs, &cap) == 0);
     SDL_free(jobs);
+
+    CHECK(nw_packet_take()->seq == 5);
+    nw_packet_building()->keep = true;
+    CHECK(nw_packet_publish(12) == 6 && !nw_packet_building()->keep);
+    nw_packet_cmd(nw_packet_building());
+    CHECK(nw_packet_publish(13) == 7 && nw_packet_building()->ncmds == 0 && nw_packet_building()->seq == 0);
+    CHECK(nw_packet_publish(14) == 8);
+    p = nw_packet_take();
+    CHECK(p && p->seq == 6 && p->vbcnt == 12 && p->keep && nw_packet_take() == p);
+    CHECK(nw_packet_publish(15) == 9);
+    const NwPacket *prev;
+    p = nw_packet_take_pair(&prev);
+    CHECK(p && p->seq == 9 && !p->keep && prev && prev->seq == 6);
+
+    nw_packet_building()->keep = true;
+    uint64_t kept = nw_packet_publish(0);
+    for (int i = 0; i < 600; i++) {
+        nw_packet_publish(0);
+    }
+    CHECK(nw_packet_take()->seq == kept);
+    nw_packet_publish(0);
+    CHECK(nw_packet_take()->seq == kept + 601);
+
+    nw_packet_building()->keep = true;
+    nw_packet_publish(0);
+    nw_packet_building()->keep = true;
+    uint64_t newer = nw_packet_publish(0);
+    nw_packet_publish(0);
+    CHECK(nw_packet_take()->seq == newer);
 }
 
 static void test_report(const char *scratch)
@@ -1046,6 +1114,7 @@ int main(int argc, char *argv[])
     test_blend();
     test_depth();
     test_atest();
+    test_trim();
     test_vu1init();
     test_packet();
     test_report(argv[1]);

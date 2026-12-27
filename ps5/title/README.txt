@@ -38,10 +38,12 @@ when something goes wrong) are in /data/crashwoc-nuworld/.
 Controls
 --------
 The DualSense works as the PS2 pad. The touchpad click is SELECT.
-L3 + R3 (both sticks pressed in) opens the settings menu at any time.
-D-pad moves, X chooses, O goes back (a list or submenu first, then the open
-window, then the menu itself), L3 + R3 closes it. Hold Square and press
-L1 / R1 to switch between open windows. Settings save by themselves.
+OPTIONS pauses the game: the pause menu has Options (video, audio,
+controls and button remapping, gameplay, extras), a level select and your
+progress.
+L3 + R3 (both sticks pressed in) opens the debug menu, with N. Hanced
+Movement, saves and help. D-pad moves, X chooses, O goes back, L3 + R3
+closes it. Settings save by themselves.
 
 Defaults
 --------

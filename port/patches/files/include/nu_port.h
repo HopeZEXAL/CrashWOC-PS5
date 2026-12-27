@@ -114,6 +114,19 @@ int nw_ee_s32(float x);
 #define NW_EE_S32(x) ((int)(x))
 #endif
 
+
+#ifdef NW_HOST
+#define NW_EE_ARGS(fn, a, b, c) \
+    __extension__({ \
+        __typeof__(a) nw_a = (a); \
+        __typeof__(b) nw_b = (b); \
+        __typeof__(c) nw_c = (c); \
+        fn(nw_a, nw_b, nw_c); \
+    })
+#else
+#define NW_EE_ARGS(fn, a, b, c) fn(a, b, c)
+#endif
+
 /* a / b as the EE's div.s: by zero gives the largest float with the operands' combined sign, not inf or NaN. */
 #ifdef NW_HOST
 float nw_ee_fdiv(float a, float b);
@@ -244,6 +257,19 @@ float nw_relic_glow(float scale, unsigned short turning);
 #else
 #define NW_RELIC_SPIN(still, turning) (still)
 #define NW_RELIC_GLOW(scale, turning) (scale)
+#endif
+
+#ifdef NW_HOST
+_Bool nw_native_on(void);
+void nw_menupaint_keep(void);
+float nw_menupaint_uv(int down, float at);
+#define NW_PAUSE_FRAME(whole, cut) (nw_native_on() ? (whole) : (cut))
+#define NW_PAUSE_UV(down, at) nw_menupaint_uv(down, at)
+#define NW_KEEP_FRAME() nw_menupaint_keep()
+#else
+#define NW_PAUSE_FRAME(whole, cut) (cut)
+#define NW_PAUSE_UV(down, at) (at)
+#define NW_KEEP_FRAME()
 #endif
 
 #endif /* NU_PORT_H */
