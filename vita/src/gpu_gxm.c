@@ -430,9 +430,29 @@ static void nv_swizzle(uint8_t *out, const NwTexLevel *l, uint32_t w, uint32_t h
     }
 }
 
+/* One whose sides are no powers of two, clamped: in rows, without mipmaps. */
+static unsigned nv_gpu_picture(const NwTex *t, uint32_t w, uint32_t h)
+{
+    NvTexture *tex = SDL_calloc(1, sizeof(*tex));
+    void *mem = tex ? nv_pool_alloc(64, w * h * 4) : NULL;
+    if (!mem || sceGxmTextureInitLinear(&tex->gxm, memcpy(mem, t->levels[0].texels, w * h * 4),
+                                        SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, w, h, 1) < 0) {
+        if (mem) {
+            sceClibMspaceFree(g.pool, mem);
+        }
+        SDL_free(tex);
+        return 0;
+    }
+    tex->sampler = 0xFF;
+    return (unsigned)(uintptr_t)tex;
+}
+
 unsigned nv_gpu_texture(const NwTex *t, const NwTex *clut)
 {
     const uint32_t bytes = t->ncolours ? 1 : 4, w0 = SDL_max(t->levels[0].width, 8), h0 = SDL_max(t->levels[0].height, 8);
+    if (!t->ncolours && (w0 & (w0 - 1) || h0 & (h0 - 1)) && w0 % 8 == 0 && w0 <= 4096 && h0 <= 4096) {
+        return nv_gpu_picture(t, w0, h0);
+    }
     if (w0 & (w0 - 1) || h0 & (h0 - 1) || w0 > 4096 || h0 > 4096) {
         nw_log_warn(NW_LOG_GFX, "a %ux%u texture is not drawn", (unsigned)w0, (unsigned)h0);
         return 0;

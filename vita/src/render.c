@@ -42,6 +42,7 @@ static struct {
     } palette; /* the joints the GPU got last */
     unsigned snapshot; /* the picture behind the pause screen, 0 none */
     bool snapped;
+    float part[2]; /* of the frame's width, from and to */
     NvStats stats;
 } nv = { .width = 640, .height = 256, .back = true };
 
@@ -319,7 +320,7 @@ static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvSta
     }
     if (m->surf) { /* nv_tint made its colours */
         s.blend = s.twice = true;
-        s.zwrite = false;
+        s.zwrite = s.zwrite && nv.snapped; /* the pause screen lays its picture around the gems by their depth */
         s.fog = NV_FOG_NONE;
         s.scale[0] = s.scale[1] = s.scale[2] = s.scale[3] = 1.0f;
         out[0] = s;
@@ -423,12 +424,22 @@ static void nv_pause_picture(void)
     }
 }
 
+/* The game's copy, which is not made: the part of the frame it takes is what the picture's rectangles show. */
+static void nv_pause_part(const NwCmd *c)
+{
+    const NwMtlSnap *m = c->mtl != NW_MTL_NONE ? &nv.p->mtls[c->mtl] : NULL;
+    if (m && m->surf.addr < 0 && nv.width > 0) {
+        const float all = (float)m->surf.tw / (float)nv.width;
+        nv.part[0] = SDL_clamp(c->rect.st[0] * all, 0.0f, 1.0f);
+        nv.part[1] = SDL_clamp(c->rect.st[2] * all, 0.0f, 1.0f);
+    }
+}
+
 static void nv_rect(const NwCmd *c)
 {
     NvMaterial m = nv_material(c);
-    /* The texture is the middle 640 of the frame's width. */
     const bool picture = m.surf && m.surf->addr > 0 && !m.gs.abe && nv.snapshot;
-    const float across = picture && nv.width > 640 ? 640.0f / (float)nv.width : 1.0f, from = picture ? 0.5f - 0.5f * across : 0.0f;
+    const float from = picture ? nv.part[0] : 0.0f, across = picture ? nv.part[1] - nv.part[0] : 1.0f;
     if (picture) {
         m.surf = NULL;
         m.picture = true;
@@ -1417,6 +1428,9 @@ static void nv_run(const NwPacket *p)
             continue;
         }
         if (!nv.back) {
+            if (c->op == NW_CMD_RECT) {
+                nv_pause_part(c);
+            }
             nv.stats.dropped++;
             continue;
         }

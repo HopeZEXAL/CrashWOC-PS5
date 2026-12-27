@@ -17,8 +17,10 @@
 #include "audio/nusound.h"
 #include "data/image.h"
 #include "frontend/settings.h"
+#include "gameplay/previews.h"
 #include "gpu.h"
 #include "gpu_gxm.h"
+#include "options.h"
 #include "overlay.h"
 #include "platform/audio.h"
 #include "platform/buildid.h"
@@ -289,24 +291,34 @@ static void nw_vt_swap(void)
 
 static int nw_vt_sized;
 
-/* Kept in a file: 0 960x544, 1 720x408, 2 640x368. */
-static void nw_vt_size(int size, bool chosen)
+/* The settings' scale: 0 960x544, 1 720x408, 2 640x368. */
+static void nw_vt_size(int size)
 {
-    nw_vt_sized = size;
-    nv_gxm_set_size(size);
-    if (chosen) {
+    static bool started;
+    nw_vt_sized = SDL_clamp(size, 0, NV_SIZES - 1);
+    nv_gxm_set_size(nw_vt_sized);
+    if (started) {
         char text[32];
         SDL_snprintf(text, sizeof(text), "Picture: %dx%d", nv_gxm_width(), nv_gxm_height());
         nv_overlay_say(text);
-        SDL_snprintf(text, sizeof(text), "%d\n", size);
-        SDL_SaveFile(NW_VT_ROOT "picture.txt", text, SDL_strlen(text));
         nw_log_info(NW_LOG_GFX, "picture: %dx%d", nv_gxm_width(), nv_gxm_height());
     }
+    started = true;
 }
 
 /* The rear touch pad's halves are L2 and R2, the touch screen's lower corners L3 and R3. SELECT with the D-pad: left the
  * frame rate, right the picture's size. */
-static void nw_vt_pad(void)
+static void nw_vt_stick(int deadzone, uint8_t *x, uint8_t *y)
+{
+    const float fx = (float)(*x - 128) / 127.0f, fy = (float)(*y - 128) / 127.0f, r = SDL_sqrtf(fx * fx + fy * fy);
+    const float dz = (float)deadzone / 100.0f, k = r > dz ? (r - dz) / (1.0f - dz) / r : 0.0f;
+    if (deadzone > 0) {
+        *x = (uint8_t)(128 + SDL_lroundf(SDL_clamp(fx * k, -1.0f, 1.0f) * 127.0f));
+        *y = (uint8_t)(128 + SDL_lroundf(SDL_clamp(fy * k, -1.0f, 1.0f) * 127.0f));
+    }
+}
+
+static void nw_vt_pad(NwSettings *settings)
 {
     static const struct {
         uint32_t vita;
@@ -328,10 +340,12 @@ static void nw_vt_pad(void)
         nv_overlay_toggle();
     }
     if (combo & ~held & SCE_CTRL_RIGHT) {
-        nw_vt_size((nw_vt_sized + 1) % NV_SIZES, true);
+        settings->scale = (nw_vt_sized + 1) % NV_SIZES;
     }
     held = combo;
     NwPadInput in = { .lx = pad.lx, .ly = pad.ly, .rx = pad.rx, .ry = pad.ry };
+    nw_vt_stick(settings->controls.left_deadzone, &in.lx, &in.ly);
+    nw_vt_stick(settings->controls.right_deadzone, &in.rx, &in.ry);
     for (size_t i = 0; i < SDL_arraysize(map); i++) {
         in.buttons |= pad.buttons & map[i].vita ? map[i].ps2 : 0;
     }
@@ -392,9 +406,6 @@ static void nw_vt_graphics(void)
     if (!nv_gxm_init(&nw_vt_shaders) || !nv_render_init()) {
         nw_vt_fail("The graphics did not start.", "See the log.");
     }
-    char *size = SDL_LoadFile(NW_VT_ROOT "picture.txt", NULL);
-    nw_vt_size(size ? SDL_clamp(SDL_atoi(size), 0, NV_SIZES - 1) : 1, false);
-    SDL_free(size);
 }
 
 /* Once a second for the screen, every ten for the log. */
@@ -527,6 +538,17 @@ int main(void)
     if (!nw_settings_load(&settings, NW_VT_ROOT)) {
         nw_log_info(NW_LOG_APP, "settings: the defaults (%s)", SDL_GetError());
     }
+    char *size = SDL_LoadFile(NW_VT_ROOT "picture.txt", NULL); /* where a version before the options menu kept it */
+    if (size) {
+        settings.scale = SDL_atoi(size);
+        SDL_free(size);
+        if (nw_settings_save(&settings, NW_VT_ROOT)) {
+            SDL_RemovePath(NW_VT_ROOT "picture.txt");
+        }
+    }
+    settings.scale = SDL_clamp(settings.scale, 0, NV_SIZES - 1);
+    nw_vt_size(settings.scale);
+    nw_previews_init("app0:");
     nw_vt_prepare(&settings);
     NwProfile profile = nw_settings_profile(&settings);
     nw_profile_apply(&profile);
@@ -539,6 +561,7 @@ int main(void)
     if (!nw_nusound_start_thread()) {
         nw_vt_fail("No sound thread.", SDL_GetError());
     }
+    nv_options_start(&settings, NW_VT_ROOT, nw_vt_size);
     nw_stub_set_continue(true);
     nw_cloud_packed = true;
     nw_game_on_swap(nw_vt_swap);
@@ -550,7 +573,8 @@ int main(void)
     NwGameState state;
     bool first = true;
     while ((state = nw_game_state()) == NW_GAME_RUNNING) {
-        nw_vt_pad();
+        nw_vt_pad(&settings);
+        nv_options_frame();
         bool drawn = nv_render_frame();
         if (drawn && first) {
             first = false;

@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
+if(POLICY CMP0168)
+  cmake_policy(SET CMP0168 NEW)
+endif()
 project(crashwoc-nuworld VERSION 0.11.3 LANGUAGES C CXX)
 
 if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
@@ -175,8 +178,8 @@ endif()
 
 target_include_directories(crashwoc-nuworld PRIVATE src)
 target_compile_options(crashwoc-nuworld PRIVATE -Wall -Wextra $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>)
-target_link_libraries(crashwoc-nuworld PRIVATE nuworld_frontend nuworld_gfx nuworld_imgui nuworld_port nuworld_fonts
-  SDL3::SDL3)
+target_link_libraries(crashwoc-nuworld PRIVATE nuworld_frontend nuworld_gfx nuworld_imgui nuworld_menus nuworld_port
+  nuworld_fonts SDL3::SDL3)
 if(MINGW)
   # Keep the release a single .exe: libc++ (Dear ImGui) linked in, not libc++.dll.
   target_link_options(crashwoc-nuworld PRIVATE -static-libstdc++)
@@ -265,12 +268,31 @@ add_library(nuworld_frontend STATIC
   src/frontend/import.c
   src/frontend/presence.c
   src/frontend/settings.c
-  src/platform/controls.c
   $<$<NOT:$<BOOL:${VITA}>>:src/platform/discord.c>
   src/platform/prompts.c)
 target_include_directories(nuworld_frontend PUBLIC src)
 target_compile_options(nuworld_frontend PRIVATE -Wall -Wextra)
-target_link_libraries(nuworld_frontend PUBLIC nuworld_vfs nuworld_save)
+target_link_libraries(nuworld_frontend PUBLIC nuworld_menus nuworld_vfs nuworld_save)
+
+add_library(nuworld_menus STATIC
+  src/gameplay/movement.c
+  src/menus/buttons.c
+  src/menus/levels.c
+  src/menus/link.c
+  src/menus/list.c
+  src/menus/menu.c
+  src/menus/options.c
+  src/menus/paint.c
+  src/menus/pause.c
+  src/menus/progress.c
+  src/menus/question.c
+  src/menus/registry.c
+  src/menus/rowtext.c
+  src/menus/words.c
+  src/platform/controls.c)
+target_include_directories(nuworld_menus PUBLIC src)
+target_compile_options(nuworld_menus PRIVATE -Wall -Wextra)
+target_link_libraries(nuworld_menus PUBLIC SDL3::SDL3)
 
 set(NW_SAVE_SOURCES
   src/save/saveio.c
@@ -367,6 +389,18 @@ if(NUWORLD_TESTS)
   target_compile_options(nuworld_test_settings PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_test_settings PRIVATE nuworld_frontend)
   add_test(NAME settings COMMAND nuworld_test_settings ${CMAKE_CURRENT_BINARY_DIR}/test-settings)
+  add_executable(nuworld_test_menurows tests/c/test_menurows.c)
+  target_compile_options(nuworld_test_menurows PRIVATE -Wall -Wextra)
+  target_link_libraries(nuworld_test_menurows PRIVATE nuworld_menus nuworld_frontend)
+  add_test(NAME menurows COMMAND nuworld_test_menurows ${CMAKE_CURRENT_BINARY_DIR}/test-menurows)
+  add_executable(nuworld_test_menulink tests/c/test_menulink.c src/frontend/menulink.c)
+  target_compile_options(nuworld_test_menulink PRIVATE -Wall -Wextra)
+  target_link_libraries(nuworld_test_menulink PRIVATE nuworld_menus nuworld_frontend)
+  add_test(NAME menulink COMMAND nuworld_test_menulink)
+  add_executable(nuworld_test_menus tests/c/test_menus.c)
+  target_compile_options(nuworld_test_menus PRIVATE -Wall -Wextra)
+  target_link_libraries(nuworld_test_menus PRIVATE nuworld_menus nuworld_frontend)
+  add_test(NAME menus COMMAND nuworld_test_menus ${CMAKE_CURRENT_SOURCE_DIR}/src/menus)
   add_executable(nuworld_test_discord tests/c/test_discord.c)
   target_compile_options(nuworld_test_discord PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_test_discord PRIVATE nuworld_frontend)

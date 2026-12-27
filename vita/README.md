@@ -27,10 +27,12 @@ The buttons are the PS2's. L and R are L1 and R1; the left and right halves of t
 corners of the touch screen L3 and R3. SELECT + left on the D-pad shows the frame rate; SELECT + right changes the picture's
 size (720x408 at first, 640x368, 960x544), which the display stretches over the screen: smaller is faster.
 
+The pause menu is NuWorld 0.12's: options in seven tabs, a level select and the save's progress.
+
 ## Not there yet
 
 - Water and glass are tinted but do not bend what is behind them; heat haze, the soft focus and the submarine's lamp beam
-- NuWorld's settings menu: `settings.toml` works, without a menu
+- Changing the buttons in the options menu, and NuWorld's L3 + R3 menu
 
 ## Building
 

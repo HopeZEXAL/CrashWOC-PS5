@@ -7,6 +7,7 @@
 #include "app.h"
 #include "platform/paths.h"
 #include "save/savedoc.h"
+#include "save/saveio.h"
 
 typedef enum NwSettingKind {
     NW_SETTING_BOOL,
@@ -362,6 +363,8 @@ static const NwSettingKey nw_settings_keys[] = {
               "left out of the crate count" },
     { .table = "game", .name = "holiday", .kind = NW_SETTING_BOOL, NW_FIELD(holiday),
       .help = "true: seasonal Warp Room decorations (Christmas: 1-31 December)" },
+    { .table = "game", .name = "native_menus", .kind = NW_SETTING_BOOL, NW_FIELD(native_menus),
+      .help = "true: NuWorld's own pause menu, options and level select; false: PS2" },
     { .table = "game", .sub = "movement", .name = "monkey_bar_speed", .kind = NW_SETTING_INT,
       NW_FIELD(movement.monkey_bar_speed), .lo = 100, .hi = 500,
       .help = "100-500, Crash's monkey bar speed, % of PS2; N. Hanced: 335" },
@@ -474,6 +477,10 @@ void nw_settings_defaults(NwSettings *s)
     s->updates = false;
 #ifdef __vita__
     s->hardware_speed = false; /* its memory card takes long enough */
+    s->scale = 1;              /* 720x408 */
+    s->draw_distance = 100;    /* the PS2's: more costs frame rate */
+    s->fog = 100;
+    s->controls.left_deadzone = s->controls.right_deadzone = 0; /* the game has its own */
 #endif
     /* Video keeps NuWorld's defaults (fill the screen, far draw distance); the PS2's look is a switch away. */
 #endif
@@ -506,43 +513,6 @@ bool nw_settings_profile_equal(const NwSettings *a, const NwSettings *b)
     return SDL_memcmp(&a->movement, &b->movement, sizeof(a->movement)) == 0 NW_GAME_SWITCHES(NW_SWITCH_SAME)
         NW_GAME_SWITCHES_UNSAVED(NW_SWITCH_SAME);
 #undef NW_SWITCH_SAME
-}
-
-#define NW_MENU_FIELD(f) .field = offsetof(NwSettings, f)
-
-static const NwMenuEntry nw_settings_menus[] = {
-    { .menu = "Settings/System", .label = "PS2 load times (hardware speed)", NW_MENU_FIELD(hardware_speed) },
-    { .menu = "Settings/System", .label = "Discord Rich Presence", NW_MENU_FIELD(discord), .shown = NW_MENU_PLAY },
-    { .menu = "Settings/System", .label = "Check for updates", NW_MENU_FIELD(updates), .shown = NW_MENU_PLAY },
-    { .menu = "Gameplay", .label = "HUD", .field = NW_MENU_SECTION },
-    { .menu = "Gameplay", .label = "Air indicator", NW_MENU_FIELD(air_indicator) },
-    { .menu = "Gameplay", .label = "Boss health visuals", NW_MENU_FIELD(boss_health) },
-    { .menu = "Gameplay", .label = "Hints and fixes", .field = NW_MENU_SECTION },
-    { .menu = "Gameplay", .label = "Vehicle control hints", NW_MENU_FIELD(vehicle_hints) },
-    { .menu = "Gameplay", .label = "PS2 bug fixes", NW_MENU_FIELD(bug_fixes) },
-    { .menu = "Extras", .label = "Minigames", .field = NW_MENU_SECTION },
-    { .menu = "Extras", .label = "Crunch loading minigame", NW_MENU_FIELD(hub_minigame) },
-    { .menu = "Extras", .label = "Play minigame on loading screen", NW_MENU_FIELD(loading_minigame) },
-    { .menu = "Extras", .label = "Warp Room", .field = NW_MENU_SECTION, .shown = NW_MENU_NUWORLD },
-    { .menu = "Extras", .label = "Show boss level previews", NW_MENU_FIELD(boss_pics), .shown = NW_MENU_NUWORLD },
-    { .menu = "Extras", .label = "Show new level previews", NW_MENU_FIELD(level_previews), .shown = NW_MENU_NUWORLD },
-#ifdef __PROSPERO__
-    { .menu = "Extras", .label = "Warp Room teaser gem", NW_MENU_FIELD(hub_gem) },
-#endif
-    { .menu = "Extras", .label = "Story", .field = NW_MENU_SECTION },
-    { .menu = "Extras", .label = "Play unused Aku Aku cutscene", NW_MENU_FIELD(first_boss_cut) },
-    { .menu = "Extras", .label = "Fun", .field = NW_MENU_SECTION },
-    { .menu = "Extras", .label = "Holiday changes", NW_MENU_FIELD(holiday) },
-    { .menu = "Extras", .label = "WOMBAT cheat", NW_MENU_FIELD(wombat) },
-    { .menu = "Time Trials", .label = "Names of up to 8 letters", NW_MENU_FIELD(long_time_names) },
-    { .menu = "Time Trials", .label = "Turning relic on records", NW_MENU_FIELD(relic_spin) },
-    { .menu = "Debug", .label = "Hitboxes", NW_MENU_FIELD(hitboxes), .shown = NW_MENU_NUWORLD },
-};
-
-const NwMenuEntry *nw_settings_menu(size_t *count)
-{
-    *count = SDL_arraysize(nw_settings_menus);
-    return nw_settings_menus;
 }
 
 void nw_settings_level_fog(NwSettings *s, int level, int *kept)
@@ -833,7 +803,7 @@ bool nw_settings_save(const NwSettings *s, const char *root)
         text = ok ? nw_doc_write(&doc, help, &size) : NULL;
         nw_doc_free(&doc);
         ok = text && SDL_SaveFile(tmp, text, size);
-        if (ok && !SDL_RenamePath(tmp, path)) {
+        if (ok && !nw_saveio_replace(tmp, path)) {
             char why[256];
             SDL_strlcpy(why, SDL_GetError(), sizeof(why));
             SDL_RemovePath(tmp);

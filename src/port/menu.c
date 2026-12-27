@@ -13,6 +13,7 @@
 #include "port/autosave.h"
 #include "port/names.h"
 #include "gameplay/gameplay.h"
+#include "gameplay/nativemenu.h"
 
 extern s32 editor_active, GameMode, pause_dir, LANGUAGEOPTION;
 extern struct game_s Game;
@@ -203,7 +204,7 @@ void nw_menu_autosave_loaded(struct cursor_s *cursor)
     }
 }
 
-static const char *nw_menu_desktop(void)
+const char *nw_menu_desktop(void)
 {
 #if defined(SDL_PLATFORM_WINDOWS)
     return "WINDOWS";
@@ -242,6 +243,29 @@ void GetMenuInfo(struct cursor_s *cursor)
     }
 }
 
+void nw_menu_to_desktop(void)
+{
+    nw_autosave_checkpoint(false);
+    /* Follow the window-close path on the main thread, including normal cleanup. */
+    SDL_Event event = { .type = SDL_EVENT_QUIT };
+    SDL_PushEvent(&event);
+}
+
+const char *nw_menu_version(void)
+{
+#ifdef __vita__
+    return NULL; /* the Vita's menus go without it */
+#endif
+    static char id[64]; /* upper case: Text3D draws lower case as models and pad buttons */
+    if (!id[0]) {
+        SDL_snprintf(id, sizeof(id), "NUWORLD V%s", nw_build_name);
+        for (char *c = id; *c; c++) {
+            *c = (char)SDL_toupper((unsigned char)*c);
+        }
+    }
+    return id;
+}
+
 bool nw_menu_quit(struct cursor_s *cursor, int confirm, int cancel)
 {
     if (nw_menu_autosave_proc(cursor, confirm, cancel)) return true;
@@ -251,10 +275,7 @@ bool nw_menu_quit(struct cursor_s *cursor, int confirm, int cancel)
         if (cancel || (confirm && cursor->y == 1)) {
             NewMenu(cursor, title ? 0 : 3, -1, -1);
         } else if (confirm) {
-            nw_autosave_checkpoint(false);
-            /* Follow the window-close path on the main thread, including normal cleanup. */
-            SDL_Event event = { .type = SDL_EVENT_QUIT };
-            SDL_PushEvent(&event);
+            nw_menu_to_desktop();
         }
         return true;
     }
@@ -409,6 +430,9 @@ static void nw_menu_options(struct cursor_s *cursor, s32 paused)
     DrawMenuEntry(cursor, tDONE[Game.language], &x, &y, &i);
 }
 
+#define NW_MENU_NOTICE_BOTTOM -0.88f
+#define NW_MENU_NOTICE_TOP 0.985f
+
 static f32 nw_menu_autosave_top = -1.0f;
 
 void nw_menu_autosave_hud_reset(void)
@@ -421,7 +445,7 @@ float nw_menu_autosave_hud_top(void)
     return nw_menu_autosave_top;
 }
 
-void nw_menu_autosave_notice(void)
+void nw_menu_autosave_notice(float y)
 {
     NwAutosaveStatus status = nw_autosave_status();
     if (status == NW_AUTOSAVE_IDLE || (u32)Game.language >= 6 || !nw_autosave_notice_visible(SDL_GetTicks())) return;
@@ -433,8 +457,10 @@ void nw_menu_autosave_notice(void)
     };
     char *text = notice[status - 1][Game.language];
     nw_autosave_notice_presented();
-    nw_menu_confirm_text(text, 0.0f, -0.88f, 0.34f, 40);
-    nw_menu_autosave_top = -0.83f;
+    nw_menu_confirm_text(text, 0.0f, y, 0.34f, 40);
+    if (y == NW_MENU_NOTICE_BOTTOM) {
+        nw_menu_autosave_top = -0.83f;
+    }
 }
 
 static void nw_menu_confirm(struct cursor_s *cursor, s32 paused)
@@ -532,11 +558,9 @@ static void nw_menu_pause(struct cursor_s *cursor, s32 paused)
 
 void DrawMenu(struct cursor_s *cursor, s32 paused)
 {
-    static char id[64]; /* upper case: Text3D draws lower case as models and pad buttons */
-
     if (editor_active || cursor->wait || GameMode == 1) {
         DrawMenu__retail(cursor, paused);
-        nw_menu_autosave_notice();
+        nw_menu_autosave_notice(NW_MENU_NOTICE_BOTTOM);
         return;
     }
     nw_savemenu_prepare(cursor);
@@ -563,6 +587,8 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
 #endif
     } else if (cursor->menu == 3 && nw_menu_has_quit(cursor) && (u32)Game.language < 6) {
         nw_menu_pause(cursor, paused);
+    } else if (cursor->menu == NW_MENU_NATIVE) {
+        nw_native_draw(paused);
     } else if (nw_nameentry_draw(cursor)) {
         /* the name typed on the keyboard: no letter table */
     } else {
@@ -576,13 +602,7 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
     if (cursor->menu == 0 || cursor->menu == NW_MENU_QUIT_TITLE || cursor->menu == NW_MENU_UPDATE ||
         ((cursor->menu == 3 || cursor->menu == 4 || cursor->menu == NW_MENU_QUIT_PAUSE) && paused >= 25)) {
 #endif
-        if (!id[0]) {
-            SDL_snprintf(id, sizeof(id), "NUWORLD V%s", nw_build_name);
-            for (char *c = id; *c; c++) {
-                *c = (char)SDL_toupper((unsigned char)*c);
-            }
-        }
-        Text3D(id, -0.95f, 0.9f, 1.0f, 0.3f, 0.3f, 0.3f, 2, 2);
+        Text3D((char *)nw_menu_version(), -0.95f, 0.9f, 1.0f, 0.3f, 0.3f, 0.3f, 2, 2);
     }
-    nw_menu_autosave_notice();
+    nw_menu_autosave_notice(cursor->menu == NW_MENU_NATIVE ? NW_MENU_NOTICE_TOP : NW_MENU_NOTICE_BOTTOM);
 }
