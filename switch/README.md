@@ -12,27 +12,36 @@ Mesa driver. An early build: expect rough edges.
 
 ## Installing
 
-You need a Switch that runs homebrew (Atmosphère). Copy the zip's `SD card` folder's contents to the top of the SD card, and
-your disc image (`.iso`, or `.bin` with its `.cue`) into `/switch/crashwoc-nuworld/import/`.
+You need a Switch that runs homebrew (Atmosphère).
 
-**As a title on the HOME menu.** The `.nsp` has to be sealed with keys from your own Switch, which cannot be shared, so you
-make it on a PC:
+1. Copy the contents of the zip's `SD card` folder to the top of your SD card.
+2. Put your disc image (`.iso`, or `.bin` with its `.cue`) into `/switch/crashwoc-nuworld/import/`.
+3. Open the homebrew menu by holding R while starting an installed game, and start **Crash Bandicoot: The Wrath of Cortex**.
+   Do not open it from the album: programs started there get too little memory.
 
-1. Dump your console's keys with Lockpick_RCM and put `prod.keys` into the zip's `NSP` folder, next to `Make NSP.exe`.
-2. Run `Make NSP.exe`. It writes `CrashWOC-Switch.nsp` beside itself. The keys stay on your PC.
-3. Install that file with a homebrew title installer. As with any homebrew title, Atmosphère needs signature patches to accept it.
+The first start asks for the disc image, checks it and copies the game (about 450 MB). After that the game starts right away
+and the image can be deleted. Saves, settings and the log are in `/switch/crashwoc-nuworld/`.
 
-**From the homebrew menu**, without keys or installing: start `CrashWOC-Switch.nro`. Open the menu by holding R while starting
-an installed game; the album's homebrew menu leaves programs little memory.
+To update, copy the new `CrashWOC-Switch.nro` over the old one. Your saves, settings and imported disc stay.
 
-The first start asks for the disc image, checks it and copies the game (about 450 MB); after that the game starts right away.
-The image can be deleted then. Both versions share their saves, settings and log in `/switch/crashwoc-nuworld/`.
+### An icon on the HOME menu
+
+A forwarder is a small title that starts the `.nro`. [Sphaira](https://github.com/NaGaa95/sphaira), a homebrew menu, makes one
+on the console itself, with the game's icon and name:
+
+1. Put `sphaira.nro` into `/switch/sphaira/` on the SD card and start it like the game above (holding R, not from the album).
+2. Find the game in its Homebrew list, open the options and choose to install a forwarder.
+3. Start the game from its new icon.
+
+Leave `CrashWOC-Switch.nro` where it is and keep its name: updates then need no new forwarder. Installed homebrew titles can
+get a console banned from Nintendo's online services, so use emuMMC if you have it. If the forwarder does not start, your
+Atmosphère may lack signature patches; the `.nro` works without them.
 
 ## Controls
 
 The pad's buttons by position: B is the PS2's cross, A circle, Y square, X triangle; L and R are L1 and R1, ZL and ZR L2 and
 R2, minus is SELECT. Pressing both sticks in opens NuWorld's menu: B chooses, A goes back. The usual settings are in the pause
-menu under Options.
+menu under Options. The HOME button leaves the game.
 
 The picture is 1280x720 in the hands and 1920x1080 in the dock.
 
@@ -55,6 +64,17 @@ devkitA64, libnx, switch-tools, switch-mesa and clang, then:
     ninja -C build-switch
     switch/tools/package.sh build-switch dist
 
-`switch/packer/pack.c` is the packer; `package.sh` builds it for Windows with MinGW.
+`package.sh` writes the release zip. With `NSP=1` it adds `switch/packer`, an unfinished tool that seals the game as an
+`.nsp` with your own console's keys.
 
 `switch/tools/symbolize.sh build-switch/CrashWOC-Switch.elf crash.log` names a crash report's addresses.
+
+## Credits
+
+- [CrashWOC: NuWorld](https://github.com/denzi-gh/crashwoc-nuworld) and its
+  [decompilation](https://github.com/denzi-gh/crashwoc-decomp-ps2), by denzi-gh and contributors: the game itself, its renderer
+  and its menus
+- [devkitPro](https://devkitpro.org) and libnx, Mesa, SDL and Dear ImGui
+
+*Crash Bandicoot* belongs to its owners. This project is not affiliated with or endorsed by them, and is under the GPLv3 as
+NuWorld is.

@@ -1,3 +1,5 @@
+> This is the `switch` branch: the Nintendo Switch version is [CrashWOC-Switch](switch/README.md).
+
 <p align="center">
   <img src="assets/branding/nuworld-icon.svg" width="144" alt="NuWorld">
 </p>
