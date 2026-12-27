@@ -257,6 +257,7 @@ target_link_libraries(nuworld_gfx PUBLIC nuworld_vfs)
 add_library(nuworld_audio STATIC
   src/audio/libsd.c
   src/audio/nusound.c
+  src/audio/readahead.c
   src/audio/sfx.c
   src/audio/spu2.c
   src/audio/vag.c)

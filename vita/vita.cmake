@@ -18,6 +18,7 @@ target_link_libraries(crashwoc-nuworld PRIVATE nuworld_frontend nuworld_gfx nuwo
   pthread m)
 # 365 MB for the application instead of 256.
 set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
+target_link_options(crashwoc-nuworld PRIVATE -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/vita/cmake/room.ld)
 vita_create_self(eboot.bin crashwoc-nuworld UNSAFE)
 set(NUWORLD_VITA_ART "${CMAKE_CURRENT_SOURCE_DIR}/vita/title" CACHE PATH
     "Folder of icon0.png, pic0.png, bg0.png and startup.png: pictures of your own, for a build you keep")
@@ -36,7 +37,7 @@ add_custom_command(OUTPUT ${nw_vita_pictures}
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews ${CMAKE_CURRENT_BINARY_DIR}/previews
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vita/tools/level_pictures.py ${nw_level_pictures}
   VERBATIM)
-vita_create_vpk(CrashWOC-Vita.vpk ${NW_VITA_TITLEID} eboot.bin VERSION 00.22 NAME "CrashWOC-Vita"
+vita_create_vpk(CrashWOC-Vita.vpk ${NW_VITA_TITLEID} eboot.bin VERSION 00.23 NAME "CrashWOC-Vita"
   FILE ${NUWORLD_VITA_ART}/icon0.png sce_sys/icon0.png
   FILE ${NUWORLD_VITA_ART}/pic0.png sce_sys/pic0.png
   FILE ${NUWORLD_VITA_ART}/bg0.png sce_sys/livearea/contents/bg0.png

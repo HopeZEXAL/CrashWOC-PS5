@@ -13,6 +13,7 @@
 
 #include "audio/irx.h"
 #include "audio/libsd.h"
+#include "audio/readahead.h"
 #include "audio/spu2.h"
 #include "audio/vag.h"
 
@@ -86,9 +87,11 @@ void nw_nusound_init(const NwVfs *vfs, uint64_t (*now_us)(void))
     }
     free(irx.SPOT_IOPAddress);
     if (irx.global_dat) {
+        nw_readahead_forget(irx.global_dat->file);
         nw_dat_close(irx.global_dat);
     }
     if (irx.local_dat) {
+        nw_readahead_forget(irx.local_dat->file);
         nw_dat_close(irx.local_dat);
     }
     memset(&irx, 0, sizeof(irx));
@@ -210,6 +213,7 @@ static void nw_irx_set_dat(NwDat **dat, NwDat *store, char *dat_name, const char
         if (strcmp(dfname, dat_name) == 0) {
             return;
         }
+        nw_readahead_forget((*dat)->file);
         nw_dat_close(*dat);
         *dat = NULL;
     }
@@ -565,8 +569,7 @@ static uint32_t nw_irx_loop_seek(int idx)
 
     if (!nw_irx_seamless || !f->datfile || !f->datfile->file ||
         SDL_strncasecmp(irx.ADPCM_FileNames[idx].Filename, "SFX\\MUSIC\\", 10) != 0 ||
-        nw_vfs_seek(f->datfile->file, (int64_t)f->lsn * NW_IRX_SECTOR, 0) < 0 ||
-        nw_vfs_read(f->datfile->file, lead, n) != (int64_t)n) {
+        nw_readahead_read(f->datfile->file, (int64_t)f->lsn * NW_IRX_SECTOR, lead, n) != (int64_t)n) {
         return NW_IRX_VAG_HEADER;
     }
     while (at + 2 * NW_ADPCM_BLOCK <= n && nw_irx_silent(lead + at) && nw_irx_silent(lead + at + NW_ADPCM_BLOCK)) {
@@ -663,9 +666,8 @@ static int nw_irx_cd_read(int lsn, int sectors, uint8_t *dst)
 {
     size_t size = (size_t)sectors * NW_IRX_SECTOR;
     int64_t got = 0;
-    if (irx.cd_dat && irx.cd_dat->file && lsn >= 0 &&
-        nw_vfs_seek(irx.cd_dat->file, (int64_t)lsn * NW_IRX_SECTOR, 0) >= 0) {
-        got = nw_vfs_read(irx.cd_dat->file, dst, size);
+    if (irx.cd_dat && irx.cd_dat->file && lsn >= 0) {
+        got = nw_readahead_read(irx.cd_dat->file, (int64_t)lsn * NW_IRX_SECTOR, dst, size);
     }
     if (got < 0) {
         return 0;
@@ -1340,6 +1342,9 @@ bool nw_nusound_start_thread(void)
             return false;
         }
         SDL_DetachThread(t);
+#ifdef __vita__ /* a memory card can take half a second when the system uses it too */
+        nw_readahead_start();
+#endif
     }
     return true;
 }

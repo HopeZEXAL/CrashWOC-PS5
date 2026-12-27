@@ -65,6 +65,85 @@ static struct {
 
 static _Thread_local char nw_log_thread[24];
 
+#ifdef __vita__
+#define NW_LOG_LATE (32 * 1024)
+#define NW_LOG_LATE_MS 50 /* lines that come together are one write */
+
+/* The file is written on a thread of its own: each write waits for the memory card, which can take half a second. */
+static struct {
+    SDL_Mutex *io; /* taken before nw_log.lock */
+    SDL_Semaphore *wake;
+    bool on;
+    size_t size;
+    char text[NW_LOG_LATE], out[NW_LOG_LATE];
+} nw_log_late;
+
+static void nw_log_drain(void)
+{
+    SDL_LockMutex(nw_log_late.io);
+    SDL_LockSpinlock(&nw_log.lock);
+    const size_t n = nw_log_late.size;
+    SDL_IOStream *file = nw_log.file;
+    SDL_memcpy(nw_log_late.out, nw_log_late.text, n);
+    nw_log_late.size = 0;
+    SDL_UnlockSpinlock(&nw_log.lock);
+    if (n && file) {
+        SDL_WriteIO(file, nw_log_late.out, n);
+        SDL_FlushIO(file);
+    }
+    SDL_UnlockMutex(nw_log_late.io);
+}
+
+static int SDLCALL nw_log_late_run(void *user)
+{
+    (void)user;
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
+    for (;;) {
+        SDL_WaitSemaphore(nw_log_late.wake);
+        SDL_Delay(NW_LOG_LATE_MS);
+        while (SDL_TryWaitSemaphore(nw_log_late.wake)) {
+        }
+        nw_log_drain();
+    }
+    return 0;
+}
+
+static void nw_log_late_start(void)
+{
+    nw_log_late.io = SDL_CreateMutex();
+    nw_log_late.wake = SDL_CreateSemaphore(0);
+    SDL_Thread *t = nw_log_late.io && nw_log_late.wake ? SDL_CreateThread(nw_log_late_run, "log", NULL) : NULL;
+    if (t) {
+        SDL_DetachThread(t);
+        nw_log_late.on = true;
+    }
+}
+
+/* False: the caller writes the line, after the ones before it. Errors are on the card at once. */
+static bool nw_log_later(SDL_LogPriority priority, const char *line, size_t n)
+{
+    if (!nw_log_late.on) {
+        return false;
+    }
+    bool room = false;
+    if (priority < SDL_LOG_PRIORITY_ERROR) {
+        SDL_LockSpinlock(&nw_log.lock);
+        room = nw_log_late.size + n <= NW_LOG_LATE;
+        if (room) {
+            SDL_memcpy(nw_log_late.text + nw_log_late.size, line, n);
+            nw_log_late.size += n;
+        }
+        SDL_UnlockSpinlock(&nw_log.lock);
+    }
+    if (room) {
+        SDL_SignalSemaphore(nw_log_late.wake);
+    } else {
+        nw_log_drain();
+    }
+    return room;
+}
+#endif
+
 static bool nw_log_name_char(char c)
 {
     return SDL_isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-';
@@ -311,6 +390,12 @@ static void SDLCALL nw_log_output(void *user, int category, SDL_LogPriority prio
             fputs(line, stderr);
             fflush(stderr);
         }
+#ifdef __vita__
+        if (nw_log_later(priority, line, (size_t)n)) {
+            SDL_free(redacted);
+            return;
+        }
+#endif
         SDL_LockSpinlock(&nw_log.lock);
         if (nw_log.file) {
             SDL_WriteIO(nw_log.file, line, (size_t)n);
@@ -503,6 +588,9 @@ bool nw_log_open(const char *root)
     nw_log_capture_stdio();
 #endif
     nw_log_start(file);
+#ifdef __vita__
+    nw_log_late_start();
+#endif
     nw_log_header(root);
     char *crashes = NULL;
     if (SDL_asprintf(&crashes, "%s" NW_PATHS_CRASHES, root) >= 0) {
@@ -530,6 +618,12 @@ void nw_log_close(int code)
     nw_log_drain_stdio();
 #endif
     nw_log_info(NW_LOG_APP, "exit code %d", code);
+#ifdef __vita__
+    if (nw_log_late.on) {
+        nw_log_drain();
+        SDL_LockMutex(nw_log_late.io); /* for good: the file is closed under it */
+    }
+#endif
     SDL_LockSpinlock(&nw_log.lock);
     SDL_IOStream *file = nw_log.file;
     nw_log.file = NULL;
