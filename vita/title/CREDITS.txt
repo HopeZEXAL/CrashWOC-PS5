@@ -1,0 +1,14 @@
+CrashWOC-Vita is built on:
+
+- CrashWOC: NuWorld (denzi-gh and contributors), GPL-3.0
+- crashwoc-decomp-ps2, the decompilation it is built from (denzi-gh and contributors)
+- CrashWOC-PS5 (HopeZEXAL), GPL-3.0
+- SDL 3 (Sam Lantinga and contributors), zlib licence (licenses/SDL3.txt)
+- VitaSDK and its libraries (the VitaSDK contributors)
+- Home screen art of the released app: the game's cover art and logo, (c) Activision
+
+The renderer on sceGxm, the packaging and the Vita port's other changes were written for this port and are GPL-3.0
+(licenses/GPL-3.0.txt). Source: https://github.com/HopeZEXAL/CrashWOC-PS5/tree/vita
+
+This is a fan project. It is not made, endorsed or supported by Activision, Sony or Traveller's Tales. Crash Bandicoot is
+(c) Activision. No game data is included.

@@ -36,10 +36,13 @@ add_custom_command(OUTPUT ${nw_vita_pictures}
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews ${CMAKE_CURRENT_BINARY_DIR}/previews
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vita/tools/level_pictures.py ${nw_level_pictures}
   VERBATIM)
-vita_create_vpk(CrashWOC-Vita.vpk ${NW_VITA_TITLEID} eboot.bin VERSION 00.21 NAME "CrashWOC-Vita"
+vita_create_vpk(CrashWOC-Vita.vpk ${NW_VITA_TITLEID} eboot.bin VERSION 00.22 NAME "CrashWOC-Vita"
   FILE ${NUWORLD_VITA_ART}/icon0.png sce_sys/icon0.png
   FILE ${NUWORLD_VITA_ART}/pic0.png sce_sys/pic0.png
   FILE ${NUWORLD_VITA_ART}/bg0.png sce_sys/livearea/contents/bg0.png
   FILE ${NUWORLD_VITA_ART}/startup.png sce_sys/livearea/contents/startup.png
   FILE vita/title/template.xml sce_sys/livearea/contents/template.xml
+  FILE vita/title/CREDITS.txt CREDITS.txt
+  FILE LICENSE licenses/GPL-3.0.txt
+  FILE ${SDL3_SOURCE_DIR}/LICENSE.txt licenses/SDL3.txt
   ${nw_vita_files})
