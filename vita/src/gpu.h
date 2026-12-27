@@ -50,6 +50,8 @@ unsigned nv_gpu_texture(const NwTex *t, const NwTex *clut);
 void nv_gpu_buffer_free(unsigned buffer);
 void nv_gpu_texture_free(unsigned tex);
 void nv_gpu_idle(void);
+/* Between frames: keeps the last one as a texture until the next call; 0 when it cannot, or keep is false. */
+unsigned nv_gpu_keep(bool keep);
 
 void nv_gpu_begin(void);
 void nv_gpu_end(void);

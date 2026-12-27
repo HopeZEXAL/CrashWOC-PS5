@@ -249,6 +249,12 @@ void nv_gpu_idle(void)
 {
 }
 
+unsigned nv_gpu_keep(bool keep)
+{
+    (void)keep;
+    return 0;
+}
+
 void nv_gpu_begin(void)
 {
     g.nverts = 0;

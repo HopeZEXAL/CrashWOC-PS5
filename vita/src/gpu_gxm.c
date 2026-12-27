@@ -58,6 +58,9 @@ static struct {
     uint8_t *work; /* the frame's memory is made here, in cached memory, and copied: the GPU's is far too slow for that */
     uint32_t pushed, used, slot, fence[NV_FRAMES], fences;
     uint16_t *quads, *order;
+    int kept; /* nv_gpu_keep's buffer, -1 none: the frames take turns in the others */
+    NvTexture picture;
+    bool drawn;
     const NvShaders *shaders;
     SceGxmShaderPatcherId fs_id[NV_FS_COUNT];
     SceGxmVertexProgram *vs[NV_VS_COUNT];
@@ -305,6 +308,7 @@ bool nv_gxm_init(const NvShaders *shaders)
         return false;
     }
     g.order = nv_main_block("nv_order", NV_MAX_VERTS * 2);
+    g.kept = -1;
     g.quads = nv_main_block("nv_quads", NV_MAX_VERTS / 4 * 6 * 2);
     if (!g.order || !g.quads) {
         return false;
@@ -503,6 +507,23 @@ void nv_gpu_idle(void)
     sceGxmFinish(g.context);
 }
 
+unsigned nv_gpu_keep(bool keep)
+{
+    g.kept = -1;
+    if (!keep || !g.drawn) {
+        return 0;
+    }
+    int err = sceGxmTextureInitLinearStrided(&g.picture.gxm, g.buffer[g.front], SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR,
+                                             nv_sizes[g.size][0], nv_sizes[g.size][1], NV_WIDTH * 4);
+    if (err < 0) {
+        nw_log_warn(NW_LOG_GFX, "the picture for the pause screen: 0x%08x", (unsigned)err);
+        return 0;
+    }
+    g.kept = g.front;
+    g.picture.sampler = 0xFF;
+    return (unsigned)(uintptr_t)&g.picture;
+}
+
 static void *nv_frame_alloc(uint32_t size)
 {
     uint32_t at = (g.used + 63) & ~63u;
@@ -629,7 +650,10 @@ void nv_gpu_end(void)
     NvFlip flip = { g.buffer[g.back], g.size };
     sceGxmDisplayQueueAddEntry(g.sync[g.front], g.sync[g.back], &flip);
     g.front = g.back;
-    g.back = (g.back + 1) % NV_BUFFERS;
+    g.drawn = true;
+    do {
+        g.back = (g.back + 1) % NV_BUFFERS;
+    } while (g.back == g.kept || g.back == g.front);
 }
 
 static uint8_t nv_factor(NwBlendFactor f)

@@ -40,6 +40,8 @@ static struct {
         uint32_t first, count;
         unsigned gpu;
     } palette; /* the joints the GPU got last */
+    unsigned snapshot; /* the picture behind the pause screen, 0 none */
+    bool snapped;
     NvStats stats;
 } nv = { .width = 640, .height = 256, .back = true };
 
@@ -198,6 +200,7 @@ typedef struct NvMaterial {
     float diffuse[4], uvoff[2], row[2], vu[8];
     const NwGpuTex *tex;
     unsigned gpu, own;  /* tex's, or a recoloured one; tex's */
+    bool picture;       /* the pause screen's */
     const NwSurf *surf; /* it reads the frame: drawn as a tint over what is there, without the ripples */
 } NvMaterial;
 
@@ -308,6 +311,12 @@ static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvSta
     if (nv.cmd < nv.fog_end && !(s.blend && s.mode.as_colour)) {
         s.fog = s.blend && s.mode.dst == NW_BLEND_ONE ? NV_FOG_DIM : NV_FOG_MIX;
     }
+    if (m->picture) { /* the frame's alpha is not the picture's to change */
+        s.blend = s.alpha_write = false;
+        s.fog = NV_FOG_NONE;
+        out[0] = s;
+        return 1;
+    }
     if (m->surf) { /* nv_tint made its colours */
         s.blend = s.twice = true;
         s.zwrite = false;
@@ -402,9 +411,30 @@ static void nv_clear(const NwCmd *c)
     nv_gpu_draw(&s[0], v, 4, NV_QUADS, 6);
 }
 
+/* A paused game does not draw its scene: retail copies the last picture into a texture and draws that, in a corner. Here
+ * the picture itself is kept, as the game's thread pauses. */
+extern volatile int Paused;
+
+static void nv_pause_picture(void)
+{
+    if (nv.snapped != (Paused != 0)) {
+        nv.snapped = Paused != 0;
+        nv.snapshot = nv_gpu_keep(nv.snapped);
+    }
+}
+
 static void nv_rect(const NwCmd *c)
 {
     NvMaterial m = nv_material(c);
+    /* The texture is the middle 640 of the frame's width. */
+    const bool picture = m.surf && m.surf->addr > 0 && !m.gs.abe && nv.snapshot;
+    const float across = picture && nv.width > 640 ? 640.0f / (float)nv.width : 1.0f, from = picture ? 0.5f - 0.5f * across : 0.0f;
+    if (picture) {
+        m.surf = NULL;
+        m.picture = true;
+        m.gpu = m.own = nv.snapshot;
+        m.gs.wms = m.gs.wmt = 1;
+    }
     float g[16];
     NvVertex *v = nv_gpu_verts(4);
     if (!v) {
@@ -415,7 +445,7 @@ static void nv_rect(const NwCmd *c)
     for (int k = 0; k < 4; k++) {
         float x = (float)c->rect.xy[k & 1 ? 2 : 0], y = (float)c->rect.xy[k & 2 ? 3 : 1];
         v[k] = (NvVertex){ { x * g[0] + g[12], y * g[5] + g[13], 1.0f, 1.0f },
-                           { c->rect.st[k & 1 ? 2 : 0], c->rect.st[k & 2 ? 3 : 1] }, { 0 } };
+                           { from + across * c->rect.st[k & 1 ? 2 : 0], c->rect.st[k & 2 ? 3 : 1] }, { 0 } };
         memcpy(v[k].col, c->rect.rgba, 4);
     }
     nv_draw(c, &m, nv_one_alpha(c->rect.rgba[3]), v, 4, NV_QUADS, 6);
@@ -1440,6 +1470,7 @@ bool nv_render_frame(void)
     nv.seq = p->seq;
     nv.stats = (NvStats){ 0 };
     uint64_t wait = SDL_GetTicksNS();
+    nv_pause_picture();
     nv_gpu_begin();
     uint64_t start = SDL_GetTicksNS();
     nv.stats.wait_us = (uint32_t)((start - wait) / 1000);
