@@ -244,7 +244,7 @@ const char *nw_menu_desktop(void)
 #elif defined(SDL_PLATFORM_ANDROID)
     return "ANDROID";
 #elif defined(__SWITCH__)
-    return "SWITCH";
+    return NULL; /* the HOME button leaves the game */
 #elif defined(SDL_PLATFORM_LINUX)
     return "LINUX";
 #else
@@ -574,6 +574,7 @@ static void nw_menu_draw_quit(struct cursor_s *cursor, f32 *x, f32 *y, s32 *i)
     DrawMenuEntry(cursor, tbuf, x, y, i);
 }
 
+#ifndef __SWITCH__
 /* Retail's menu 0 with a grey MODS (SOON) line under LOAD GAME, one row more to centre. */
 static void nw_menu_title(struct cursor_s *cursor, s32 paused)
 {
@@ -597,6 +598,7 @@ static void nw_menu_title(struct cursor_s *cursor, s32 paused)
     nw_menu_draw_quit(cursor, &x, &y, &i);
     nw_menu_update_notice_draw(Game.language);
 }
+#endif
 
 static void nw_menu_pause(struct cursor_s *cursor, s32 paused)
 {
@@ -640,8 +642,10 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
         nw_menu_confirm(cursor, paused);
     } else if (cursor->menu == NW_MENU_UPDATE && (u32)Game.language < 6) {
         nw_menu_update_draw(cursor);
+#ifndef __SWITCH__ /* it draws the PS2's own title menu: no MODS (SOON) line */
     } else if (cursor->menu == 0 && (u32)Game.language < 6) {
         nw_menu_title(cursor, paused);
+#endif
     } else if (cursor->menu == 3 && nw_menu_has_quit(cursor) && (u32)Game.language < 6) {
         nw_menu_pause(cursor, paused);
     } else if (cursor->menu == NW_MENU_NATIVE) {
@@ -653,7 +657,12 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
         nw_savemenu_draw(cursor);
     }
     /* 0: title, 3 and 4: pause */
-    if (cursor->menu == 0 || cursor->menu == NW_MENU_QUIT_TITLE || cursor->menu == NW_MENU_UPDATE ||
+#ifdef __SWITCH__
+    const bool titles = false; /* the PS2's title screen carries no version */
+#else
+    const bool titles = cursor->menu == 0 || cursor->menu == NW_MENU_QUIT_TITLE || cursor->menu == NW_MENU_UPDATE;
+#endif
+    if (titles ||
         ((cursor->menu == 3 || cursor->menu == 4 || cursor->menu == NW_MENU_QUIT_PAUSE) && paused >= 25)) {
         Text3D((char *)nw_menu_version(), -0.95f, 0.9f, 1.0f, 0.3f, 0.3f, 0.3f, 2, 2);
     }
