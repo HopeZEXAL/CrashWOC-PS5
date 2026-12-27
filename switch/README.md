@@ -14,8 +14,8 @@ Mesa driver. An early build: expect rough edges.
 
 You need a Switch that runs homebrew (Atmosphère).
 
-1. Copy the contents of the zip's `SD card` folder to the top of your SD card.
-2. Put your disc image (`.iso`, or `.bin` with its `.cue`) into `/switch/crashwoc-nuworld/import/`.
+1. On your SD card, make the folder `/switch/crashwoc-nuworld/` and put `CrashWOC-Switch.nro` into it.
+2. Make a folder `import` inside it and put your disc image (`.iso`, or `.bin` with its `.cue`) there.
 3. Open the homebrew menu by holding R while starting an installed game, and start **Crash Bandicoot: The Wrath of Cortex**.
    Do not open it from the album: programs started there get too little memory.
 
