@@ -184,6 +184,7 @@ typedef struct NwRow {
     X(BUTTONS, CONTROLS, LINK, SETTINGS, NOW, FIXED, NULL, "Change buttons", controls) \
     S(MOVEMENT, GAMEPLAY, NULL, "Movement") \
     X(PROFILE, GAMEPLAY, CHOICE, SETTINGS, NOW, FIXED, NULL, "Profile", movement, NW_CHOICES(nw_row_profiles)) \
+    X(MOVEMENT_OPTIONS, GAMEPLAY, LINK, SETTINGS, NOW, FIXED, NULL, "Movement options", movement) \
     S(HUD_SECTION, GAMEPLAY, "Gameplay", "HUD") \
     X(AIR_INDICATOR, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "Air indicator", air_indicator) \
     X(BOSS_HEALTH, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "Boss health visuals", boss_health) \

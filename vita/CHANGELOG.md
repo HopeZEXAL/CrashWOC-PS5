@@ -4,6 +4,11 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.34
+
+- **New:** Options > Gameplay > Movement Options sets every N. Hanced move by itself, for Crash, Coco and each vehicle.
+  Before, it was all or nothing with Profile.
+
 ### 0.33
 
 - **Changed:** the picture is always the Vita's own 960x544. The smaller sizes, their option and SELECT + right are gone.

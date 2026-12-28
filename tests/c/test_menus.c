@@ -7,6 +7,7 @@
 #include "menulayout.h"
 #include "menus/buttons.h"
 #include "menus/menu.h"
+#include "menus/movement.h"
 #include "menus/options.h"
 #include "menus/pause.h"
 #include "menus/progress.h"
@@ -1838,7 +1839,10 @@ static void options_links(void)
                 CHECK(silent(&out) && nw_options_chosen(&m) == row);
                 continue;
             }
-            CHECK(out.act == NW_ACT_NONE && out.sound == NW_SOUND_OK && nw_menu_top(&m) == NW_SCREEN_BUTTONS);
+            CHECK(out.act == NW_ACT_NONE && out.sound == NW_SOUND_OK && nw_menu_top(&m) == (row == NW_ROW_BUTTONS ? NW_SCREEN_BUTTONS : NW_SCREEN_MOVEMENT));
+        }
+        if (row != NW_ROW_BUTTONS) {
+            continue;
         }
         tap(&m, &in, R1);
         tap(&m, &in, DOWN);
@@ -2034,6 +2038,10 @@ static NwMenuAct touches(const NwMenuOut *out)
 static void carry_out(const NwMenuOut *out, NwMenuView *v)
 {
     NwBind b;
+    if (out->act == NW_ACT_SET && out->row == NW_ROW_MOVEMENT_OPTIONS) {
+        CHECK(nw_row_set(nw_row(out->row), v, &v->s, out->value));
+        return;
+    }
     if (out->act == NW_ACT_SET && nw_row(out->row)->kind == NW_KIND_LINK) {
         CHECK(nw_bind_of(out->value, &b));
         v->f.listening = b.what == NW_BIND_LISTEN ? out->value : v->f.listening;
@@ -2098,6 +2106,50 @@ static int any_row(bool link)
     return row;
 }
 
+/* The movement page: a switch opens its values, every option changes what it names and nothing else. */
+static void movement_page(void)
+{
+    static NwMenuView v;
+    view_of(&v, false);
+    NwMenuIn in = menu_in();
+    in.view = &v;
+    v.s.movement = (NwMovement)NW_MOVEMENT_RETAIL;
+    NwMenu m = open_menu(&in, NW_SCREEN_MOVEMENT, 0);
+    nw_menu_draw(&m, &in, &paint);
+    CHECK(painted("CRASH 4 JUMP ARC") && !painted("   APEX FLOAT") && painted("PREDICTABLE JUMP DISTANCE"));
+    NwMenuOut out = tap(&m, &in, CROSS);
+    CHECK(out.act == NW_ACT_SET && out.row == NW_ROW_MOVEMENT_OPTIONS);
+    CHECK(nw_row_set(nw_row(out.row), &v, &v.s, out.value) && v.s.movement.crash.jump_fall);
+    CHECK(nw_movement_profile(&v.s.movement) == NW_MOVEMENT_PROFILE_CUSTOM);
+    nw_menu_draw(&m, &in, &paint);
+    CHECK(painted("   APEX FLOAT") && painted("50%"));
+    tap(&m, &in, DOWN);
+    out = tap(&m, &in, RIGHT);
+    CHECK(nw_row_set(nw_row(out.row), &v, &v.s, out.value) && v.s.movement.crash.jump_float == 60);
+    CHECK(!nw_row_set(nw_row(NW_ROW_MOVEMENT_OPTIONS), &v, &v.s, 0) && !nw_row_set(nw_row(NW_ROW_MOVEMENT_OPTIONS), &v, &v.s, 1 << 24));
+    int lines = 0;
+    for (const NwRow *r; (r = nw_move_row(lines)) != NULL; lines++) {
+        NwSettings was = v.s, now = v.s;
+        const int at = nw_row_get(r, &v), to = r->kind == NW_KIND_TOGGLE ? !at : at == r->max ? r->min : r->max;
+        CHECK(nw_row_set(nw_row(NW_ROW_MOVEMENT_OPTIONS), &v, &now, nw_move_value(lines, to)));
+        CHECK(memcmp((char *)&now + r->field, (char *)&was + r->field, r->size) != 0);
+        memcpy((char *)&now + r->field, (char *)&was + r->field, r->size);
+        CHECK(memcmp(&now, &was, sizeof(now)) == 0);
+        CHECK(r->kind == NW_KIND_TOGGLE || (r->nuworld >= r->min && r->nuworld <= r->max));
+    }
+    CHECK(lines > 100);
+    v.s.movement = (NwMovement)NW_MOVEMENT_NHANCED;
+    for (int tab = 0; tab < 11; tab++) { /* every line drawn: nothing dropped, all in the font's letters */
+        for (int i = 0; i < 70; i++) {
+            nw_menu_draw(&m, &in, &paint);
+            CHECK(paint.dropped == 0);
+            tap(&m, &in, DOWN);
+        }
+        tap(&m, &in, R1);
+    }
+    CHECK(tap(&m, &in, TRIANGLE).sound == NW_SOUND_BACK);
+}
+
 static void two_machines(void)
 {
     NwMenuIn a = menu_in(), b = menu_in();
@@ -2158,7 +2210,7 @@ static void two_machines(void)
         other_facts(&there);
         for (int d = 0; d < ma.depth; d++) {
             bad += ma.slot[d].screen != mb.slot[d].screen;
-            bad += ma.slot[d].screen != NW_SCREEN_OPTIONS &&
+            bad += ma.slot[d].screen != NW_SCREEN_OPTIONS && ma.slot[d].screen != NW_SCREEN_MOVEMENT &&
                    memcmp(ma.slot[d].state, mb.slot[d].state, sizeof(ma.slot[d].state)) != 0;
         }
         binds += oa.act == NW_ACT_SET && oa.row == NW_ROW_BUTTONS && nw_menu_top(&ma) == NW_SCREEN_BUTTONS;
@@ -2255,6 +2307,7 @@ int main(int argc, char **argv)
     version_line();
     words_table();
     counting();
+    movement_page();
     two_machines();
     if (argc == 2) {
         border(argv[1]);

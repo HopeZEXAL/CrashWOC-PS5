@@ -73,7 +73,7 @@ static void nw_options_change(NwOptionsState *s, const NwMenuIn *in, uint32_t ke
     }
     if (r->kind == NW_KIND_LINK) {
         if (key == NW_KEY_OK) {
-            out->push = NW_SCREEN_BUTTONS;
+            out->push = r->id == NW_ROW_MOVEMENT_OPTIONS ? NW_SCREEN_MOVEMENT : NW_SCREEN_BUTTONS;
             out->sound = NW_SOUND_OK;
         }
         return;

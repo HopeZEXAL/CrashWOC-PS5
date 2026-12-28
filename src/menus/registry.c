@@ -1,5 +1,7 @@
 #include "menus/registry.h"
 
+#include "menus/movement.h"
+
 #include <SDL3/SDL.h>
 
 #define NW_ROW_HOLDS_FROM 7
@@ -297,7 +299,7 @@ bool nw_row_set(const NwRow *r, const NwMenuView *v, NwSettings *s, int value)
         return true;
     }
     if (r->kind == NW_KIND_LINK) {
-        return nw_row_set_controls(field, value);
+        return r->id == NW_ROW_MOVEMENT_OPTIONS ? nw_move_set(v, s, value) : nw_row_set_controls(field, value);
     }
     if (value < 0 || value >= nw_row_count(r, v) || !nw_row_can(r, v, value)) {
         return false;
