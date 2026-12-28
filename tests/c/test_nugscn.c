@@ -37,6 +37,7 @@ extern int nugscn_mtlupdate_enabled;
 extern char vu_load_tricu_mpg[], vu_load_tric_mpg[];
 extern int NuRndrShadMaskCount;
 extern struct nugspline_s *NuRndrShadMasks[];
+void NuGScnUpdate(struct nugscn_s *scene, float dt);
 void NuRndrInitWorld(void);
 void buildBitCountTable(void);
 
@@ -385,6 +386,30 @@ static void test_destroy(void)
     SDL_free(jobs);
 }
 
+/* An instance inside its start delay is posed at its first frame (retail: at an unset time, a NaN on the Vita). */
+static void test_anim_delay(void)
+{
+    float still[9] = { 0 };
+    struct nuanimcurve_s *none[9] = { 0 };
+    struct nuanimcurveset_s set = { .flags = 0, .constants = still, .set = none };
+    struct nuanimcurveset_s *sets[1] = { &set };
+    struct nuanimdatachunk_s chunk = { .numnodes = 1, .num_valid_animcurvesets = 1, .animcurvesets = sets };
+    struct nuanimdatachunk_s *chunks[3] = { NULL, &chunk, NULL }; /* what precedes the first is not a chunk */
+    struct nuanimdata_s data = { .time = 21.0f, .nchunks = 1, .chunks = chunks + 1 };
+    struct nuanimdata_s *datas[1] = { &data };
+    for (int backwards = 0; backwards < 2; backwards++) {
+        struct nuinstanim_s anim = { .tfactor = 0.2f, .tfirst = 6.0f, .ltime = 1.0f, .playing = 1, .waiting = 1,
+                                     .repeating = 1, .backwards = (unsigned)backwards };
+        struct nuinstance_s inst = { .flags = { .visible = 1, .visitest = 1 }, .anim = &anim };
+        inst.mtx._30 = 5.0f;
+        struct nugscn_s scene = { .numinstance = 1, .instances = &inst, .instanimdata = datas };
+        memset(&anim.mtx, 0xFF, sizeof(anim.mtx));
+        NuGScnUpdate(&scene, 0.0f);
+        CHECK(anim.waiting && anim.ltime == 1.0f);
+        CHECK(anim.mtx._30 == 5.0f && isfinite(anim.mtx._00));
+    }
+}
+
 int main(int argc, char *argv[])
 {
     if (argc > 1 && strcmp(argv[1], "retail") == 0) {
@@ -397,6 +422,7 @@ int main(int argc, char *argv[])
     char *scratch = NULL;
     SDL_asprintf(&scratch, "%s/", argv[1]);
     SDL_CreateDirectory(scratch);
+    test_anim_delay();
     test_attrib();
     test_load(scratch);
     test_destroy();
