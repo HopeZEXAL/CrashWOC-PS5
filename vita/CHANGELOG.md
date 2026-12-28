@@ -4,6 +4,10 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.33
+
+- **Changed:** the picture is always the Vita's own 960x544. The smaller sizes, their option and SELECT + right are gone.
+
 ### 0.32
 
 - **Faster:** gems, glass and water, which the processor makes each frame. The second Warp Room has the most of them and ran

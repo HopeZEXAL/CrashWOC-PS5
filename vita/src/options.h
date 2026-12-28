@@ -5,8 +5,7 @@
 
 #include "frontend/settings.h"
 
-/* set_size: the picture's, 0 960x544, 1 720x408, 2 640x368 (the settings' scale). */
-void nv_options_start(NwSettings *s, const char *root, void (*set_size)(int size));
+void nv_options_start(NwSettings *s, const char *root);
 /* Once a turn of the main loop; a change is saved a little later. */
 void nv_options_frame(void);
 

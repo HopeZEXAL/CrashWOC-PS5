@@ -27,11 +27,6 @@ static const NwChoice nw_row_huds[] = { { 0, "at the edges", NW_VALUE_EDGES },
                                         { 16.0f / 9.0f, "inside 16:9", NW_VALUE_INSIDE_WIDE },
                                         { 4.0f / 3.0f, "inside 4:3", NW_VALUE_INSIDE_OLD } };
 static const NwChoice nw_row_cards[] = { { 0, "Auto", NW_VALUE_AUTO } };
-#ifdef __vita__ /* what the display stretches over the screen: smaller is faster */
-static const NwChoice nw_row_scales[] = { { .value = 0, .name = "960x544" },
-                                          { .value = 1, .name = "720x408" },
-                                          { .value = 2, .name = "640x368" } };
-#else
 static const NwChoice nw_row_scales[] = { { 0, "auto", NW_VALUE_AUTO },
                                           { .value = 1, .name = "1x (PS2)" },
                                           { .value = 2, .name = "2x" },
@@ -41,7 +36,6 @@ static const NwChoice nw_row_scales[] = { { 0, "auto", NW_VALUE_AUTO },
                                           { .value = 6, .name = "6x" },
                                           { .value = 7, .name = "7x" },
                                           { .value = 8, .name = "8x" } };
-#endif
 static const NwChoice nw_row_samples[] = { { 0, "Off", NW_VALUE_OFF },
                                            { .value = 2, .name = "2x" },
                                            { .value = 4, .name = "4x" },
@@ -64,9 +58,7 @@ static const NwChoice nw_row_languages[] = { { .value = 0, .name = "English" }, 
 
 _Static_assert(SDL_arraysize(nw_row_windows) == NW_WINDOW_MODES, "a name per window mode");
 _Static_assert(SDL_arraysize(nw_row_vsyncs) == NW_VSYNC_MODES, "a name per vsync mode");
-#ifndef __vita__
 _Static_assert(SDL_arraysize(nw_row_scales) == NW_BACKEND_SCALE_MAX + 1, "a name per scale");
-#endif
 _Static_assert(SDL_arraysize(nw_row_filters) == NW_FILTERS, "a name per filter");
 _Static_assert(SDL_arraysize(nw_row_prompts) == NW_PROMPT_STYLES, "a name per prompt style");
 
@@ -113,7 +105,8 @@ bool nw_row_here(const NwRow *r)
 #ifdef __vita__
     static const uint8_t no[NW_ROW_COUNT] = {
         [NW_ROW_WINDOW] = 1, [NW_ROW_RESOLUTION] = 1, [NW_ROW_VSYNC] = 1, [NW_ROW_FRAME_RATE] = 1, [NW_ROW_GRAPHICS_CARD] = 1,
-        [NW_ROW_MSAA] = 1, [NW_ROW_TEXTURE_FILTER] = 1, [NW_ROW_INTERPOLATION] = 1, [NW_ROW_GEMS] = 1,
+        [NW_ROW_IMAGE] = 1, [NW_ROW_INTERNAL_SCALE] = 1, [NW_ROW_MSAA] = 1, [NW_ROW_TEXTURE_FILTER] = 1,
+        [NW_ROW_INTERPOLATION] = 1, [NW_ROW_GEMS] = 1,
         [NW_ROW_DISTANCE_BLUR] = 1, [NW_ROW_HEAT_HAZE] = 1,
         [NW_ROW_PROMPTS] = 1, [NW_ROW_BUTTONS_SECTION] = 1, [NW_ROW_BUTTONS] = 1, [NW_ROW_LEVEL_PREVIEWS] = 1,
         [NW_ROW_NUWORLD] = 1, [NW_ROW_DISCORD] = 1, [NW_ROW_UPDATES] = 1,

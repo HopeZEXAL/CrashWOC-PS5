@@ -289,23 +289,6 @@ static void nw_vt_swap(void)
     }
 }
 
-static int nw_vt_sized;
-
-/* The settings' scale: 0 960x544, 1 720x408, 2 640x368. */
-static void nw_vt_size(int size)
-{
-    static bool started;
-    nw_vt_sized = SDL_clamp(size, 0, NV_SIZES - 1);
-    nv_gxm_set_size(nw_vt_sized);
-    if (started) {
-        char text[32];
-        SDL_snprintf(text, sizeof(text), "Picture: %dx%d", nv_gxm_width(), nv_gxm_height());
-        nv_overlay_say(text);
-        nw_log_info(NW_LOG_GFX, "picture: %dx%d", nv_gxm_width(), nv_gxm_height());
-    }
-    started = true;
-}
-
 static void nw_vt_stick(int deadzone, uint8_t *x, uint8_t *y)
 {
     const float fx = (float)(*x - 128) / 127.0f, fy = (float)(*y - 128) / 127.0f, r = SDL_sqrtf(fx * fx + fy * fy);
@@ -316,11 +299,10 @@ static void nw_vt_stick(int deadzone, uint8_t *x, uint8_t *y)
     }
 }
 
-/* SELECT with the D-pad: left the frame rate, right the picture's size. */
+/* SELECT with the D-pad's left: the frame rate. */
 static void nw_vt_pad(NwSettings *settings)
 {
-    static uint16_t held;
-    static bool controller, asked;
+    static bool held, controller, asked;
     NwVitaPad pad;
     if (!nw_pads_read(&pad, settings->controls.trigger_press)) {
         return;
@@ -334,19 +316,16 @@ static void nw_vt_pad(NwSettings *settings)
         nw_log_info(NW_LOG_APP, "played with: %s", nw_pads_name());
         nv_overlay_say(controller ? "Controller connected" : "Controller disconnected");
     }
-    const uint16_t combo = pad.buttons & NW_PAD_SELECT ? pad.buttons & (NW_PAD_LEFT | NW_PAD_RIGHT) : 0;
-    if (combo & ~held & NW_PAD_LEFT) {
+    const bool combo = pad.buttons & NW_PAD_SELECT && pad.buttons & NW_PAD_LEFT;
+    if (combo && !held) {
         nv_overlay_toggle();
-    }
-    if (combo & ~held & NW_PAD_RIGHT) {
-        settings->scale = (nw_vt_sized + 1) % NV_SIZES;
     }
     held = combo;
     NwPadInput in = { .buttons = pad.buttons, .lx = pad.lx, .ly = pad.ly, .rx = pad.rx, .ry = pad.ry, .l2 = pad.l2, .r2 = pad.r2 };
     nw_vt_stick(settings->controls.left_deadzone, &in.lx, &in.ly);
     nw_vt_stick(settings->controls.right_deadzone, &in.rx, &in.ry);
     if (combo) {
-        in.buttons &= (uint16_t)~(NW_PAD_SELECT | NW_PAD_LEFT | NW_PAD_RIGHT);
+        in.buttons &= (uint16_t)~(NW_PAD_SELECT | NW_PAD_LEFT);
     }
     nw_pad_set(&in);
     uint8_t small, big;
@@ -450,8 +429,8 @@ static void nw_vt_measure(bool drawn)
     double secs = (double)(now - since) / 1e9;
     uint64_t e = nw_game_edges();
     char text[128];
-    SDL_snprintf(text, sizeof(text), "%.0f FPS  speed %.0f%%  draw %.1f  wait %.1f  %u draws %uk tris  %dp",
-                 frames / secs, ((unsigned)GlobalTimer - steps) / secs / 0.6, frames ? cpu / 1000.0 / frames : 0.0, frames ? wait / 1000.0 / frames : 0.0, (unsigned)draws, (unsigned)(tris / 1000), nv_gxm_height());
+    SDL_snprintf(text, sizeof(text), "%.0f FPS  speed %.0f%%  draw %.1f  wait %.1f  %u draws %uk tris",
+                 frames / secs, ((unsigned)GlobalTimer - steps) / secs / 0.6, frames ? cpu / 1000.0 / frames : 0.0, frames ? wait / 1000.0 / frames : 0.0, (unsigned)draws, (unsigned)(tris / 1000));
     nv_overlay_text(text);
     if (since && ++seconds % 10 == 0) {
         struct mallinfo mem = mallinfo();
@@ -526,16 +505,6 @@ int main(void)
     if (!nw_settings_load(&settings, NW_VT_ROOT)) {
         nw_log_info(NW_LOG_APP, "settings: the defaults (%s)", SDL_GetError());
     }
-    char *size = SDL_LoadFile(NW_VT_ROOT "picture.txt", NULL); /* where a version before the options menu kept it */
-    if (size) {
-        settings.scale = SDL_atoi(size);
-        SDL_free(size);
-        if (nw_settings_save(&settings, NW_VT_ROOT)) {
-            SDL_RemovePath(NW_VT_ROOT "picture.txt");
-        }
-    }
-    settings.scale = SDL_clamp(settings.scale, 0, NV_SIZES - 1);
-    nw_vt_size(settings.scale);
     nw_previews_init("app0:");
     nw_vt_prepare(&settings);
     NwProfile profile = nw_settings_profile(&settings);
@@ -549,7 +518,7 @@ int main(void)
     if (!nw_nusound_start_thread()) {
         nw_vt_fail("No sound thread.", SDL_GetError());
     }
-    nv_options_start(&settings, NW_VT_ROOT, nw_vt_size);
+    nv_options_start(&settings, NW_VT_ROOT);
     nw_stub_set_continue(true);
     nw_cloud_packed = true;
     nw_game_on_swap(nw_vt_swap);

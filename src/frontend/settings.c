@@ -477,7 +477,6 @@ void nw_settings_defaults(NwSettings *s)
     s->updates = false;
 #ifdef __vita__
     s->hardware_speed = false; /* its memory card takes long enough */
-    s->scale = 1;              /* 720x408 */
     s->draw_distance = 100;    /* the PS2's: more costs frame rate */
     s->fog = 100;
     s->controls.left_deadzone = s->controls.right_deadzone = 0; /* the game has its own */

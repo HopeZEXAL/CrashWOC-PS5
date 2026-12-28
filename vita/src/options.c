@@ -19,7 +19,6 @@ extern volatile int Level, cutmovie;
 static struct {
     NwSettings *settings, applied;
     const char *root;
-    void (*set_size)(int size);
     int fog_kept;
     bool unsaved;
     uint64_t changed;
@@ -60,12 +59,11 @@ static void nv_options_picture(const NwSettings *s)
     nw_fog_options(s->fog, true, true); /* the blur and the haze are not drawn here */
 }
 
-void nv_options_start(NwSettings *s, const char *root, void (*set_size)(int size))
+void nv_options_start(NwSettings *s, const char *root)
 {
     nv_options.settings = s;
     nv_options.applied = *s;
     nv_options.root = root;
-    nv_options.set_size = set_size;
     nv_options_picture(s);
     nw_menulink_start(s, false);
 }
@@ -74,9 +72,6 @@ static void nv_options_apply(const NwSettings *s, const NwSettings *was)
 {
     nw_nusound_set_hardware_speed(s->hardware_speed);
     nw_audio_set_buses(s->master_volume, s->voice_volume);
-    if (s->scale != was->scale) {
-        nv_options.set_size(s->scale);
-    }
     if (s->draw_distance != was->draw_distance || s->fog != was->fog) {
         nv_options_picture(s);
     }
