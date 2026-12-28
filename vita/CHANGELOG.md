@@ -4,18 +4,14 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
-### 0.31
+## 0.31 (2026-12-28)
+
+In place of 0.28, which crashed in Bonzai Bonsai.
 
 - **Fixed:** a crash at the end of loading Bonzai Bonsai. An object there waits before it starts to move, and the game posed
   it at a time that was never set.
-
-### 0.30
-
 - **Changed:** the text screen before the game only shows when there is something to do or to say: an import, new shaders, the
   question about the disc image, or an error.
-
-### 0.29
-
 - **New:** CONTINUE on top of the title menu, once there is an autosave: it loads the one played last.
 
 ## 0.28 (2026-12-27)
