@@ -66,6 +66,8 @@ const NwSaveTime *nw_saves_time(int i);
 /* Submissions only queue a snapshot or deletion: no disk write, enumeration or worker wait happens here. */
 void nw_saves_write(struct game_s *slot);
 void nw_saves_delete(struct game_s *slot);
+/* Shows the autosave written last and makes it the picked one; false when it does not load. */
+bool nw_saves_pick_auto(void);
 void nw_saves_loaded(void);
 bool nw_saves_resume(int save);
 /* A frame of the result screen; 1 once it has been shown its time. */

@@ -16,6 +16,10 @@ struct cursor_s;
 void nw_menu_buttons(uint32_t pressed);
 /* After retail's navigation and input guards; consumes native actions and dialogs. */
 bool nw_menu_quit(struct cursor_s *cursor, int confirm, int cancel);
+/* The title's CONTINUE, row -1 over NEW GAME while there is an autosave: the last one, loaded in the warp room as LOAD
+ * GAME would. Around retail's ProcMenu, with the menu before it. */
+void nw_menu_continue_before(struct cursor_s *cursor);
+void nw_menu_continue_after(struct cursor_s *cursor, int old_menu);
 const char *nw_menu_desktop(void);
 void nw_menu_to_desktop(void);
 const char *nw_menu_version(void);

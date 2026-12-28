@@ -728,6 +728,77 @@ static void update_from_title(void)
         CHECK(!nw_update_asked());
     }
     nw_update_show(&(NwUpdateState){ .notice = NW_UPDATE_QUIET });
+extern s32 force_menu;
+
+/* The title's CONTINUE: the autosave written last, loaded in the warp room. */
+static void title_continue(const char *root)
+{
+    char dir[1024];
+    SDL_snprintf(dir, sizeof(dir), "%s/", root);
+    struct nupad_s pad = { 0 };
+    CHECK(nw_paths_remove_tree(root) && SDL_CreateDirectory(root));
+    nw_saves_init(dir);
+    struct cursor_s cursor = open_menu(0);
+    ProcMenu(&cursor, NULL);
+    CHECK(cursor.y_min == 0 && cursor.y == cursor.y_max);
+
+    for (int n = 0; n < 6; n++) { /* on the second page */
+        play(14);
+        plr_lives.count = 20 + n; /* what an autosave takes */
+        nw_autosave_new(true);
+        nw_autosave_finish();
+        nw_autosave_leave();
+        SDL_Delay(20);
+    }
+    ProcMenu(&cursor, NULL);
+    CHECK(cursor.y_min == -1); /* also with the menu up already */
+    cursor.menu = -1;
+    ProcMenu(&cursor, NULL);
+    cursor = open_menu(0);
+    cursor.y = 0;
+    ProcMenu(&cursor, NULL);
+    CHECK(cursor.y == -1); /* as the title comes up */
+
+    memset(&Cursor, 0, sizeof(Cursor));
+    Cursor.menu = Cursor.new_menu = -1;
+    cursor = open_menu(0);
+    int rows = cursor.y_max;
+    NewMenu(&Cursor, 0, -1, -1);
+    CHECK(Cursor.y == -1 && Cursor.y_max == rows);
+    Cursor.item_frame = 1;
+    pad.paddata_db = DOWN;
+    ProcMenu(&Cursor, &pad);
+    CHECK(Cursor.y == 0 && Cursor.menu == 0 && new_level == -1);
+    pad.paddata_db = UP;
+    ProcMenu(&Cursor, &pad);
+    CHECK(Cursor.y == -1);
+    ProcMenu(&Cursor, &pad);
+    CHECK(Cursor.y == rows);
+
+    NewMenu(&Cursor, 7, -1, -1); /* back from another menu: the row it was left on */
+    Cursor.remember[0].y = 1;
+    nw_menu_continue_after(&Cursor, 0);
+    NewMenu(&Cursor, 0, -1, -1);
+    nw_menu_continue_after(&Cursor, 7);
+    CHECK(Cursor.menu == 0 && Cursor.y == 1);
+
+    Cursor.y = -1;
+    Cursor.item_frame = 1;
+    Game.lives = 3;
+    pad.paddata_db = CROSS;
+    ProcMenu(&Cursor, &pad);
+    CHECK(new_level == 0x25 && force_menu == 22 && Game.lives == 3 && !nw_autosave_active());
+    new_level = force_menu = -1;
+    Level = 0x25;
+    NewMenu(&Cursor, 22, -1, -1);
+    ProcMenu(&Cursor, NULL);
+    CHECK(Game.lives == 25 && nw_autosave_enabled() && Cursor.menu == 22 && nw_saves_automatic());
+    Game.lives = 7;
+    ProcMenu(&Cursor, NULL); /* once */
+    CHECK(Game.lives == 7);
+    nw_autosave_finish();
+    nw_autosave_leave();
+    nw_saves_init(NULL);
 }
 
 static void native_disturbed(void)
@@ -1924,6 +1995,7 @@ int main(int argc, char **argv)
     music_while_chosen();
     if (argc == 2) {
         autosave(argv[1]);
+        title_continue(argv[1]);
     }
     options_every_row();
     picture_keeps_its_shape();
