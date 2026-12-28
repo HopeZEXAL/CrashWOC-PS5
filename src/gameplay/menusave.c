@@ -4,6 +4,8 @@
 
 #include "nu_types.h"
 #include "game/gametypes.h"
+#include "gameplay/cheats.h"
+#include "menus/cheats.h"
 #include "port/autosave.h"
 #include "port/names.h"
 #include "port/options.h"
@@ -73,6 +75,42 @@ void nw_menusave_progress(NwProgress *p, int level)
     }
 }
 
+_Static_assert(NW_CHEAT_LEVELS == NW_CHEATS_LEVELS && NW_LEVELS == NW_CHEATS_LEVELS && NW_POWERS == NW_CHEATS_POWERS, "one save");
+_Static_assert((int)NW_HAVE_BOSS == (int)NW_CHEAT_BOSS && (int)NW_HAVE_CRYSTAL == (int)NW_CHEAT_CRYSTAL &&
+               (int)NW_HAVE_PURPLE_GEM == (int)NW_CHEAT_PURPLE_GEM && (int)NW_HAVE_CLEAR_GEM == (int)NW_CHEAT_BONUS_GEM &&
+               (int)NW_HAVE_RELIC == (int)NW_CHEAT_RELIC, "the save's flags");
+
+static NwCheatsHave nw_menusave_cheats(void)
+{
+    static NwCheatsView v; /* the game thread's */
+    nw_cheats_view(&v);
+    NwCheatsHave h = { .valid = v.valid, .invincible = v.invincible, .powers = v.powers };
+    SDL_memcpy(h.items, v.items, sizeof(h.items));
+    SDL_memcpy(h.flags, v.flags, sizeof(h.flags));
+    return h;
+}
+
+/* The game does it at its next swap. */
+static bool nw_menusave_cheat(int value)
+{
+    NwCheatAsk a;
+    if (!nw_cheat_of(value, &a)) {
+        return false;
+    }
+    if (a.about == NW_CHEAT_FOR_INVINCIBLE) {
+        nw_cheats_invincible(a.value != 0);
+    } else if (a.about == NW_CHEAT_FOR_POWERS) {
+        nw_cheats_powers((uint8_t)a.mask, (uint8_t)a.value);
+    }
+    const bool room = a.about >= NW_CHEAT_FOR_ROOM && a.about < NW_CHEAT_FOR_ROOM + NW_ROOMS;
+    for (int i = 0; i < NW_LEVELS; i++) {
+        if (a.about == i || a.about == NW_CHEAT_FOR_EVERY || (room && LData[i].hub == a.about - NW_CHEAT_FOR_ROOM)) {
+            nw_cheats_level(i, a.mask, a.value);
+        }
+    }
+    return true;
+}
+
 void nw_menusave_options(NwSaveOptions *o)
 {
     *o = (NwSaveOptions){
@@ -84,6 +122,7 @@ void nw_menusave_options(NwSaveOptions *o)
         .can_language = LANGUAGEOPTION != 0,
         .can_autosave = nw_autosave_active(),
         .newer_autosave = nw_autosave_newer(),
+        .cheats = nw_menusave_cheats(),
     };
 }
 
@@ -106,6 +145,8 @@ bool nw_menusave_set(int row, int value)
         }
         nw_autosave_accept_rollback(true);
         return true;
+    case NW_ROW_CHEATS:
+        return nw_menusave_cheat(value);
     default:
         return false;
     }
