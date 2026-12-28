@@ -4,6 +4,12 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+Nothing yet.
+
+## 0.27 (2026-12-27)
+
+The test builds 0.23 to 0.26, tested on a Vita and on a PS TV with a DualShock 4.
+
 ### 0.26
 
 - **Fixed:** the Warp Room dropped to about 37 frames a second after loading a save, and in other views. The graphics

@@ -11,10 +11,10 @@ build: the whole game has not been played through yet, so expect rough edges.
 
 ## Installing
 
-You need a Vita that runs homebrew (HENkaku or Ensō, with unsafe homebrew enabled) and `libshacccg.suprx` in `ur0:data/`
+You need a Vita or PS TV that runs homebrew (HENkaku or Ensō, with unsafe homebrew enabled) and `libshacccg.suprx` in `ur0:data/`
 (the ShaRKF00D app installs it).
 
-1. Install `CrashWOC-Vita.vpk` from [Releases](../../../releases) with VitaShell.
+1. Install the `.vpk` from [Releases](../../../releases) with VitaShell.
 2. Put the disc image (`.iso`, or `.bin` with its `.cue`) in `ux0:data/crashwoc-nuworld/import/`.
 3. Start it. The first start imports the disc (about 450 MB) and prepares the graphics; both happen once. It then
    asks whether to delete the disc image, which the game no longer needs.
