@@ -9,9 +9,7 @@
 #include <psp2/display.h>
 #include <psp2/gxm.h>
 #include <psp2/kernel/clib.h>
-#include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
-#include <psp2/kernel/threadmgr.h>
 
 #include "gfx/packet.h"
 #include "gfx/vif.h"
@@ -97,76 +95,6 @@ static struct {
             return false; \
         } \
     } while (0)
-
-/* A test build's: how long the GPU takes, and how long draws wait for it. */
-#define NV_STALL_US 150
-static struct {
-    volatile uint32_t sent;
-    uint64_t at[16];
-    volatile uint64_t vertices, all; /* us, summed */
-    volatile uint32_t frames;
-    uint64_t stalled;
-    uint32_t stalls, longest, before;
-} nv_took;
-
-static int nv_took_thread(SceSize n, void *arg)
-{
-    (void)n, (void)arg;
-    uint64_t last = 0;
-    for (uint32_t frame = 1;; frame++) {
-        while ((int32_t)(nv_took.sent - frame) < 0) {
-            sceKernelDelayThread(500);
-        }
-        volatile unsigned int *fences = sceGxmGetNotificationRegion();
-        const uint32_t slot = frame % NV_FRAMES;
-        while ((int32_t)(fences[NV_FRAMES + slot] - frame) < 0) {
-            sceKernelDelayThread(300);
-        }
-        const uint64_t vertices = sceKernelGetProcessTimeWide();
-        while ((int32_t)(fences[slot] - frame) < 0) {
-            sceKernelDelayThread(300);
-        }
-        const uint64_t all = sceKernelGetProcessTimeWide(), from = SDL_max(last, nv_took.at[frame & 15]);
-        nv_took.vertices += vertices > from ? vertices - from : 0;
-        nv_took.all += all - from;
-        nv_took.frames++;
-        last = all;
-    }
-    return 0;
-}
-
-static void nv_took_start(void)
-{
-    SceUID thread = sceKernelCreateThread("nv_took", nv_took_thread, 0x10000100 + 20, 0x4000, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL);
-    if (thread >= 0) {
-        sceKernelStartThread(thread, 0, NULL);
-    }
-}
-
-static void nv_took_before(void)
-{
-    nv_took.before = sceKernelGetProcessTimeLow();
-}
-
-static void nv_took_after(void)
-{
-    const uint32_t us = sceKernelGetProcessTimeLow() - nv_took.before;
-    if (us > NV_STALL_US) {
-        nv_took.stalled += us;
-        nv_took.stalls++;
-        nv_took.longest = SDL_max(nv_took.longest, us);
-    }
-}
-
-void nv_gxm_took(char *text, size_t size, unsigned drawn)
-{
-    const uint32_t frames = SDL_max(nv_took.frames, 1);
-    SDL_snprintf(text, size, "GPU %.1f ms a frame (%.1f until its vertices are done); draws waited %.1f ms a frame, %.1f times, longest %.1f",
-                 nv_took.all / 1000.0 / frames, nv_took.vertices / 1000.0 / frames, nv_took.stalled / 1000.0 / SDL_max(drawn, 1),
-                 (double)nv_took.stalls / SDL_max(drawn, 1), nv_took.longest / 1000.0);
-    nv_took.all = nv_took.vertices = nv_took.stalled = 0;
-    nv_took.frames = nv_took.stalls = nv_took.longest = 0;
-}
 
 static void *nv_block(const char *name, SceKernelMemBlockType type, uint32_t size, SceGxmMemoryAttribFlags attrib)
 {
@@ -433,10 +361,9 @@ bool nv_gxm_init(const NvShaders *shaders)
     nw_log_info(NW_LOG_GFX, "sceGxm: %u MB for textures and meshes; %d KB of main memory left", (unsigned)(size >> 20),
                 info.size_user >> 10);
     volatile unsigned int *fences = sceGxmGetNotificationRegion();
-    for (int i = 0; i < NV_FRAMES * 2; i++) {
+    for (int i = 0; i < NV_FRAMES; i++) {
         fences[i] = 0;
     }
-    nv_took_start();
     return g.pool != NULL;
 }
 
@@ -768,10 +695,7 @@ void nv_gpu_end(void)
     g.scene = false;
     g.fence[g.slot] = ++g.fences;
     SceGxmNotification fence = { sceGxmGetNotificationRegion() + g.slot, g.fence[g.slot] };
-    SceGxmNotification vertices = { sceGxmGetNotificationRegion() + NV_FRAMES + g.slot, g.fence[g.slot] };
-    nv_took.at[g.fences & 15] = sceKernelGetProcessTimeWide();
-    sceGxmEndScene(g.context, &vertices, &fence);
-    nv_took.sent = g.fences;
+    sceGxmEndScene(g.context, NULL, &fence);
     sceGxmPadHeartbeat(&g.surface[g.size][g.back], g.sync[g.back]);
     NvFlip flip = { g.buffer[g.back], g.size };
     sceGxmDisplayQueueAddEntry(g.sync[g.front], g.sync[g.back], &flip);
@@ -851,7 +775,6 @@ static const NvProgram *nv_program(const NvState *s, int vs)
 
 static bool nv_state(const NvState *s, int vs)
 {
-    nv_took_before();
     const NvProgram *p = g.scene ? nv_program(s, vs) : NULL;
     if (!p) {
         return false;
@@ -959,7 +882,6 @@ void nv_gpu_draw_mesh(const NvState *s, const float lv[16], const float uvoff[2]
     nv_frame_push();
     sceGxmSetVertexStream(g.context, 0, (const void *)(uintptr_t)verts);
     sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, (const void *)(uintptr_t)idx, nidx);
-    nv_took_after();
 }
 
 bool nv_gpu_lights(void)
@@ -987,7 +909,6 @@ void nv_gpu_draw_lit(const NvState *s, const NvLight *l, const float lv[16], con
     nv_frame_push();
     sceGxmSetVertexStream(g.context, 0, (const void *)(uintptr_t)verts);
     sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, (const void *)(uintptr_t)idx, nidx);
-    nv_took_after();
 }
 
 void nv_gpu_draw_skin(const NvState *s, const NvLight *l, const float lv[16], const float uvoff[2], unsigned pos,
@@ -1003,7 +924,6 @@ void nv_gpu_draw_skin(const NvState *s, const NvLight *l, const float lv[16], co
     sceGxmSetVertexStream(g.context, 0, (const void *)(uintptr_t)pos);
     sceGxmSetVertexStream(g.context, 1, (const void *)(uintptr_t)verts);
     sceGxmDraw(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, (const void *)(uintptr_t)idx, nidx);
-    nv_took_after();
 }
 
 bool nv_gpu_particles(void)
@@ -1029,7 +949,6 @@ void nv_gpu_draw_particles(const NvState *s, const float lv[16], const NvParticl
     sceGxmSetVertexStream(g.context, 0, (const void *)(uintptr_t)l->data);
     sceGxmSetVertexStream(g.context, 1, g.corners);
     sceGxmDrawInstanced(g.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, g.quads, l->count * 6, 6);
-    nv_took_after();
 }
 
 void nv_gpu_draw(const NvState *s, const NvVertex *v, uint32_t n, unsigned idx, uint32_t nidx)
@@ -1047,5 +966,4 @@ void nv_gpu_draw(const NvState *s, const NvVertex *v, uint32_t n, unsigned idx, 
                : idx == NV_QUADS ? (const void *)g.quads
                                  : (const void *)(uintptr_t)idx,
                nidx);
-    nv_took_after();
 }

@@ -9,8 +9,6 @@
 bool nv_gxm_init(const NvShaders *shaders);
 /* Waits until nothing is drawn or shown any more, for the text screen (screen.h). */
 void nv_gxm_stop(void);
-/* A test build's line for the log, over drawn frames. */
-void nv_gxm_took(char *text, size_t size, unsigned drawn);
 /* The picture's size from the next frame, one of those the display can stretch over the screen: 0 960x544, 1 720x408,
  * 2 640x368. */
 #define NV_SIZES 3

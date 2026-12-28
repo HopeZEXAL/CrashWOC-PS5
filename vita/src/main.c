@@ -334,24 +334,19 @@ static void nw_vt_pad(NwSettings *settings)
         nw_log_info(NW_LOG_APP, "played with: %s", nw_pads_name());
         nv_overlay_say(controller ? "Controller connected" : "Controller disconnected");
     }
-    const uint16_t combo = pad.buttons & NW_PAD_SELECT ? pad.buttons & (NW_PAD_LEFT | NW_PAD_RIGHT | NW_PAD_UP) : 0;
+    const uint16_t combo = pad.buttons & NW_PAD_SELECT ? pad.buttons & (NW_PAD_LEFT | NW_PAD_RIGHT) : 0;
     if (combo & ~held & NW_PAD_LEFT) {
         nv_overlay_toggle();
     }
     if (combo & ~held & NW_PAD_RIGHT) {
         settings->scale = (nw_vt_sized + 1) % NV_SIZES;
     }
-    if (combo & ~held & NW_PAD_UP) { /* a test build's: to compare them on the console */
-        const bool gpu = nv_render_swap_particles();
-        nv_overlay_say(gpu ? "particles: new (GPU)" : "particles: old (CPU)");
-        nw_log_info(NW_LOG_GFX, "particles: the %s's", gpu ? "GPU" : "CPU");
-    }
     held = combo;
     NwPadInput in = { .buttons = pad.buttons, .lx = pad.lx, .ly = pad.ly, .rx = pad.rx, .ry = pad.ry, .l2 = pad.l2, .r2 = pad.r2 };
     nw_vt_stick(settings->controls.left_deadzone, &in.lx, &in.ly);
     nw_vt_stick(settings->controls.right_deadzone, &in.rx, &in.ry);
     if (combo) {
-        in.buttons &= (uint16_t)~(NW_PAD_SELECT | NW_PAD_LEFT | NW_PAD_RIGHT | NW_PAD_UP);
+        in.buttons &= (uint16_t)~(NW_PAD_SELECT | NW_PAD_LEFT | NW_PAD_RIGHT);
     }
     nw_pad_set(&in);
     uint8_t small, big;
@@ -467,9 +462,6 @@ static void nw_vt_measure(bool drawn)
             nw_log_info(NW_LOG_GFX, "  of a frame's drawing: meshes %.1f ms, characters %.1f, particles %.1f, loose triangles %.1f",
                         (double)parts[NV_TIME_MESHES] / each, (double)parts[NV_TIME_SKINS] / each,
                         (double)parts[NV_TIME_PARTICLES] / each, (double)parts[NV_TIME_VERTS] / each);
-            char took[192];
-            nv_gxm_took(took, sizeof(took), drawn_since);
-            nw_log_info(NW_LOG_GFX, "  %s", took);
         }
         int busy = 0, steps = 0, scene = 0;
         const int games = nw_ps2video_busy(&busy, &steps, &scene);

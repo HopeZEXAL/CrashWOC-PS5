@@ -45,7 +45,6 @@ static struct {
         unsigned gpu;
     } tables[16]; /* the particle tables the GPU has this frame */
     uint32_t ntables;
-    bool cpu_particles;
     unsigned snapshot; /* the picture behind the pause screen, 0 none */
     bool snapped;
     float part[2]; /* of the frame's width, from and to */
@@ -1303,7 +1302,7 @@ static void nv_particles(const NwCmd *c)
         return;
     }
     const NwPtlList *l = &nv.p->ptllists[c->ptllist];
-    if (!nv.cpu_particles && nv_gpu_particles() && nv_particles_gpu(c, &m, l)) {
+    if (nv_gpu_particles() && nv_particles_gpu(c, &m, l)) {
         return;
     }
     const NwPtl *ptl = &nv.p->ptls[c->first];
@@ -1618,12 +1617,6 @@ static void nv_run(const NwPacket *p)
     }
     nv.waves = NULL;
     nv.stats.ns[now] += (uint32_t)(SDL_GetTicksNS() - since);
-}
-
-bool nv_render_swap_particles(void)
-{
-    nv.cpu_particles = !nv.cpu_particles;
-    return !nv.cpu_particles && nv_gpu_particles();
 }
 
 bool nv_render_frame(void)

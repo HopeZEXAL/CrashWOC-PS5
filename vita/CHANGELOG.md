@@ -6,9 +6,8 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ### 0.26
 
-- **Trying:** more room for the graphics library's queues, which the Warp Room may have been filling (to confirm on a Vita).
-- A test build's log also has the graphics chip's time and how long draws waited for it (to take out before the release,
-  with SELECT + up).
+- **Fixed:** the Warp Room dropped to about 37 frames a second after loading a save, and in other views. The graphics
+  library's queues were too small for what the room draws, so the game waited for the graphics chip in the middle of a frame.
 
 ### 0.25
 
