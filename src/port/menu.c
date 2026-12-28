@@ -12,6 +12,7 @@
 #include "port/saves.h"
 #include "port/autosave.h"
 #include "port/names.h"
+#include "port/rev.h"
 #include "gameplay/gameplay.h"
 #include "gameplay/nativemenu.h"
 
@@ -26,6 +27,10 @@ extern s32 new_level, cutmovie, next_cut_movie, fade_rate, i_nameinput;
 extern struct game_s *game;
 extern char *tVIBRATION[6], *tON[6], *tOFF[6], *tSOUNDOPTIONS[6], *tADJUSTSCREEN[6], *tDONE[6];
 extern u8 temp_vibration;
+extern s32 force_menu;
+extern struct panelcount_s plr_lives;
+void NewLanguage(s32 lang);
+void NuPs2VideoSetPos(s32 x, s32 y);
 extern int nw_hz;
 void NuStrCpy(char *dst, char *src);
 void OpenGame(void);
@@ -47,9 +52,14 @@ extern struct gtimer_s GlobalTimer;
 
 #define NW_MENUDY -0.120000005f /* game/game's static MENUDY */
 
+#ifdef __SWITCH__ /* the title menu of the PS2, with CONTINUE */
+#define NW_MENU_MODS 0
+#else
+#define NW_MENU_MODS 1
 static char *nw_menu_mods[6] = {
     "MODS (SOON)", "MODS (BIENTOT)", "MODS (BALD)", "MOD (PRESTO)", "MODS (PRONTO)", "MODS (BINNENKORT)",
 };
+#endif
 
 static char *nw_menu_update_notice[6][2] = {
     { "NEW VERSION AVAILABLE", "PRESS u TO UPDATE" },
@@ -235,6 +245,80 @@ void nw_menu_autosave_loaded(struct cursor_s *cursor)
     }
 }
 
+#define NW_MENU_LOADED 22 /* retail's GAME LOADED */
+#define NW_MENU_CONTINUE_ROW -1
+
+static bool nw_menu_continuing, nw_menu_continue_failed;
+static int nw_menu_seen = -1; /* after the last ProcMenu */
+
+static bool nw_menu_has_continue(void)
+{
+    return nw_saves_has_autos() && !nw_menu_continue_failed;
+}
+
+/* As retail's LOAD GAME: to the warp room, there to what its confirm does. */
+static bool nw_menu_continue_proc(struct cursor_s *cursor, int confirm)
+{
+    if (cursor->menu != 0 || cursor->y != NW_MENU_CONTINUE_ROW) {
+        return false;
+    }
+    if (confirm) {
+        nw_autosave_finish();
+        if (!nw_saves_pick_auto()) {
+            nw_menu_continue_failed = true; /* LOAD GAME shows which there are */
+            cursor->y_min = cursor->y = 0;
+            return true;
+        }
+        nw_menu_continuing = true;
+        NuStrCpy(Game.name, "CRASH   ");
+        if (!nw_rev) {
+            Game.cutbits |= 1;
+        }
+        new_level = 0x25;
+        force_menu = NW_MENU_LOADED;
+        if (cutmovie == 0) {
+            fade_rate = nw_hz == 60 ? 8 : 10;
+        }
+    }
+    return true;
+}
+
+void nw_menu_continue_before(struct cursor_s *cursor)
+{
+    if (cursor->menu > 0) {
+        nw_menu_continue_failed = false;
+    }
+    if (cursor->menu == 0 && cursor->y_min == 0 && nw_menu_has_continue()) {
+        cursor->y_min = NW_MENU_CONTINUE_ROW; /* the first autosave was still being written when the menu came up */
+    }
+    if (cursor->menu == 0 && nw_menu_seen != 0 && cursor->y_min < 0) {
+        cursor->y = NW_MENU_CONTINUE_ROW; /* the title has just come up */
+    }
+    if (!nw_menu_continuing || cursor->menu != NW_MENU_LOADED) {
+        return;
+    }
+    nw_menu_continuing = false;
+    if (nw_saves_pick_auto()) {
+        Game = *game;
+        NewLanguage(Game.language);
+        plr_lives.count = plr_lives.draw = Game.lives;
+        nw_saves_loaded();
+        NuPs2VideoSetPos(Game.screen_x << 2, Game.screen_y << 1);
+    } else {
+        cursor->menu = -1;
+        NewMenu(cursor, 20, -1, -1);
+    }
+}
+
+void nw_menu_continue_after(struct cursor_s *cursor, int old_menu)
+{
+    /* Back from NEW GAME and the like, the row it was left on; else NewMenu's -1 is CONTINUE. */
+    if (old_menu > 0 && cursor->menu == 0 && cursor->y == NW_MENU_CONTINUE_ROW) {
+        cursor->y = (signed char)SDL_clamp(cursor->remember[0].y, cursor->y_min, cursor->y_max);
+    }
+    nw_menu_seen = cursor->menu;
+}
+
 const char *nw_menu_desktop(void)
 {
 #if defined(SDL_PLATFORM_WINDOWS)
@@ -262,6 +346,9 @@ void GetMenuInfo(struct cursor_s *cursor)
     GetMenuInfo__retail(cursor);
     if (nw_menu_has_quit(cursor)) {
         cursor->y_max++;
+    }
+    if (cursor->menu == 0 && nw_menu_has_continue()) {
+        cursor->y_min = NW_MENU_CONTINUE_ROW;
     } else if (cursor->menu == 4) {
         cursor->y_max++;
     } else if (cursor->menu == 21 || cursor->menu == NW_MENU_AUTOSAVE_NEW ||
@@ -298,6 +385,7 @@ const char *nw_menu_version(void)
 
 bool nw_menu_quit(struct cursor_s *cursor, int confirm, int cancel)
 {
+    if (nw_menu_continue_proc(cursor, confirm)) return true;
     if (nw_menu_autosave_proc(cursor, confirm, cancel)) return true;
     if (nw_menu_update_proc(cursor, confirm, cancel)) return true;
     bool title = cursor->menu == NW_MENU_QUIT_TITLE;
@@ -574,8 +662,7 @@ static void nw_menu_draw_quit(struct cursor_s *cursor, f32 *x, f32 *y, s32 *i)
     DrawMenuEntry(cursor, tbuf, x, y, i);
 }
 
-#ifndef __SWITCH__
-/* Retail's menu 0 with a grey MODS (SOON) line under LOAD GAME, one row more to centre. */
+/* Retail's menu 0 with CONTINUE on top and, on a PC, a grey MODS (SOON) line under LOAD GAME, one row more to centre. */
 static void nw_menu_title(struct cursor_s *cursor, s32 paused)
 {
     f32 x = 0.0f;
@@ -584,13 +671,19 @@ static void nw_menu_title(struct cursor_s *cursor, s32 paused)
         x += pause_dir == 1 ? -size : size;
     }
     /* Leave the extra desktop row the same bottom margin as retail's language row. */
-    f32 centre = nw_menu_has_quit(cursor) ? -0.69f : -0.75f;
-    f32 y = centre - (cursor->y_max - cursor->y_min + 1) * NW_MENUDY * 0.5f;
-    s32 i = 0;
+    static char *resume[6] = { "CONTINUE", "CONTINUER", "FORTSETZEN", "CONTINUA", "CONTINUAR", "DOORGAAN" };
+    s32 i = cursor->y_min;
+    f32 centre = nw_menu_has_quit(cursor) || i < 0 ? -0.69f : -0.75f;
+    f32 y = centre - (cursor->y_max - cursor->y_min + NW_MENU_MODS) * NW_MENUDY * 0.5f;
+    if (i < 0) {
+        DrawMenuEntry(cursor, resume[Game.language], &x, &y, &i);
+    }
     DrawMenuEntry(cursor, tNEWGAME[Game.language], &x, &y, &i);
     DrawMenuEntry(cursor, tLOADGAME[Game.language], &x, &y, &i);
+#if NW_MENU_MODS
     Text3D(nw_menu_mods[Game.language], x, y, 1.0f, 0.6f, 0.6f, 0.6f, 0, NW_FONT3D_GREY);
     y += NW_MENUDY;
+#endif
     if (LANGUAGEOPTION) {
         SDL_snprintf(tbuf, sizeof(tbuf), "%s: %s", tLANGUAGE[Game.language], LanguageName[Game.language]);
         DrawMenuEntry(cursor, tbuf, &x, &y, &i);
@@ -598,7 +691,6 @@ static void nw_menu_title(struct cursor_s *cursor, s32 paused)
     nw_menu_draw_quit(cursor, &x, &y, &i);
     nw_menu_update_notice_draw(Game.language);
 }
-#endif
 
 static void nw_menu_pause(struct cursor_s *cursor, s32 paused)
 {
@@ -642,10 +734,8 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
         nw_menu_confirm(cursor, paused);
     } else if (cursor->menu == NW_MENU_UPDATE && (u32)Game.language < 6) {
         nw_menu_update_draw(cursor);
-#ifndef __SWITCH__ /* it draws the PS2's own title menu: no MODS (SOON) line */
-    } else if (cursor->menu == 0 && (u32)Game.language < 6) {
+    } else if (cursor->menu == 0 && (NW_MENU_MODS || cursor->y_min < 0) && (u32)Game.language < 6) {
         nw_menu_title(cursor, paused);
-#endif
     } else if (cursor->menu == 3 && nw_menu_has_quit(cursor) && (u32)Game.language < 6) {
         nw_menu_pause(cursor, paused);
     } else if (cursor->menu == NW_MENU_NATIVE) {
