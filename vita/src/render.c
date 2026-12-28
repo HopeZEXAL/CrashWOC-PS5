@@ -381,11 +381,10 @@ static void nv_tint(const NvMaterial *m, NvVertex *v, uint32_t n)
     }
 }
 
-static void nv_draw(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvVertex *v, uint32_t n, unsigned idx, uint32_t nidx)
+/* v's colours are tinted already where the material reads the frame. */
+static void nv_draw_made(const NwCmd *c, const NvMaterial *m, NvAlpha va, const NvVertex *v, uint32_t n, unsigned idx,
+                         uint32_t nidx)
 {
-    if (m->surf) {
-        nv_tint(m, v, n);
-    }
     NvState s[2];
     uint32_t passes = nv_states(c, m, va, s);
     for (uint32_t k = 0; k < passes; k++) {
@@ -393,6 +392,14 @@ static void nv_draw(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvVertex *v
         nv.stats.draws++;
         nv.stats.tris += nidx / 3;
     }
+}
+
+static void nv_draw(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvVertex *v, uint32_t n, unsigned idx, uint32_t nidx)
+{
+    if (m->surf) {
+        nv_tint(m, v, n);
+    }
+    nv_draw_made(c, m, va, v, n, idx, nidx);
 }
 
 static void nv_clear(const NwCmd *c)
@@ -601,30 +608,6 @@ static void nv_object(const NwCmd *c, NwVuProgram program, NwVuObject *o)
     }
 }
 
-/* water.vsm's texcoords go by the pixel, not the surface: w 1 makes them linear across the screen. */
-static void nv_water_uv(const NwCmd *c, const NvMaterial *m, NvVertex *v, uint32_t n)
-{
-    const NwView *view = &nv.p->views[c->view];
-    for (uint32_t i = 0; i < n; i++) {
-        float w = v[i].pos[3];
-        if (w <= 0.0f) {
-            continue;
-        }
-        float gs[2] = { (v[i].pos[0] / w + 1.0f) * 8.0f * (float)nv.width + (float)view->xyoffset[0],
-                        (1.0f - v[i].pos[1] / w) * 8.0f * (float)nv.height + (float)view->xyoffset[1] };
-        for (int k = 0; k < 2; k++) {
-            float scale = m->vu[4 + k], size = m->vu[6 + k];
-            v[i].uv[k] = SDL_min((gs[k] + size * 8.0f - 32768.0f) * scale + v[i].uv[k], (size - 1.0f) * scale * 16.0f);
-        }
-        if (w > 0.01f) {
-            v[i].pos[0] /= w;
-            v[i].pos[1] /= w;
-            v[i].pos[2] /= w;
-            v[i].pos[3] = 1.0f;
-        }
-    }
-}
-
 static void nv_lights(NvLight *out, const NwVuObject *o, const float diffuse[4])
 {
     memset(out, 0, sizeof(*out));
@@ -637,6 +620,96 @@ static void nv_lights(NvLight *out, const NwVuObject *o, const float diffuse[4])
     }
     for (int k = 0; k < 4; k++) {
         out->diffuse[k] = SDL_clamp(diffuse[k], 0.0f, 255.0f) / 255.0f;
+    }
+}
+
+static inline nv4 nv_over(float w)
+{
+#ifdef __ARM_NEON
+    float32x2_t d = vdup_n_f32(w), r = vrecpe_f32(d);
+    r = vmul_f32(r, vrecps_f32(d, r));
+    r = vmul_f32(r, vrecps_f32(d, r));
+    return (nv4)vcombine_f32(r, r);
+#else
+    const float r = 1.0f / w;
+    return (nv4){ r, r, r, r };
+#endif
+}
+
+static inline void nv_put_uv(float to[2], nv4 v)
+{
+#ifdef __ARM_NEON
+    vst1_f32(to, vget_low_f32((float32x4_t)v));
+#else
+    to[0] = v[0];
+    to[1] = v[1];
+#endif
+}
+
+/* The gems, the glass and the water, as nv_vertex makes them: one colour, so a vertex is a few products. The Warp
+ * Room has thousands of them in view. water.vsm's texcoords go by the pixel, not the surface: w 1 makes them linear
+ * across the screen. */
+static void nv_shiny(const NwCmd *c, const NvLit *l, NvVertex *v, const NwVifMesh *mesh)
+{
+    const NvMaterial *m = l->m;
+    const nv4 r0 = nv_load(l->o.lv), r1 = nv_load(l->o.lv + 4), r2 = nv_load(l->o.lv + 8), r3 = nv_load(l->o.lv + 12);
+    const NwVifVertex *in = mesh->verts;
+    const uint32_t n = mesh->nverts;
+    NvVertex one = { .col = { nv_byte(m->diffuse[0]), nv_byte(m->diffuse[1]), nv_byte(m->diffuse[2]), nv_byte(m->diffuse[3]) } };
+    if (m->surf) {
+        nv_tint(m, &one, 1);
+    }
+    uint32_t col;
+    memcpy(&col, one.col, sizeof(col));
+    if (l->program != NW_VU_WATER) {
+        const float (*u)[4] = l->o.uv;
+        const nv4 u0 = { u[0][0], u[1][0] }, u1 = { u[0][1] / 4096.0f, u[1][1] / 4096.0f },
+                  u2 = { u[0][2] / 4096.0f, u[1][2] / 4096.0f }, u3 = { u[3][0], u[3][1] };
+        for (uint32_t i = 0; i < n; i++, in++, v++) {
+            __builtin_prefetch(in + 6);
+            nv_put(v->pos, r0 * in->pos[0] + r1 * in->pos[1] + r2 * in->pos[2] + r3);
+            nv_put_uv(v->uv, u0 * in->pos[3] + u1 * (float)in->tex[2] + u2 * (float)in->tex[3] + u3);
+            memcpy(v->col, &col, sizeof(col));
+        }
+        return;
+    }
+    static const float still[32][4];
+    const float (*wave)[4] = nv.waves ? (const float (*)[4])nv.waves->wave : still;
+    if (m->surf) { /* no texture */
+        for (uint32_t i = 0; i < n; i++, in++, v++) {
+            __builtin_prefetch(in + 6);
+            nv_put(v->pos, r0 * in->pos[0] + r1 * (in->pos[1] + wave[in->tex[2] & 31][3]) + r2 * in->pos[2] + r3);
+            v->uv[0] = v->uv[1] = 0.0f;
+            memcpy(v->col, &col, sizeof(col));
+        }
+        return;
+    }
+    const NwView *view = &nv.p->views[c->view];
+    const float half[2] = { 8.0f * (float)nv.width, 8.0f * (float)nv.height };
+    nv4 by = { 0 }, from = { 0 }, most = { 0 };
+    for (int k = 0; k < 2; k++) {
+        const float scale = m->vu[4 + k], size = m->vu[6 + k];
+        by[k] = k ? -half[k] * scale : half[k] * scale;
+        from[k] = (half[k] + (float)view->xyoffset[k] + size * 8.0f - 32768.0f) * scale;
+        most[k] = (size - 1.0f) * scale * 16.0f;
+    }
+    for (uint32_t i = 0; i < n; i++, in++, v++) {
+        __builtin_prefetch(in + 6);
+        const float *w = wave[in->tex[2] & 31];
+        nv4 p = r0 * in->pos[0] + r1 * (in->pos[1] + w[3]) + r2 * in->pos[2] + r3, uv = nv_load(w) * m->vu[2];
+        if (p[3] > 0.0f) {
+            const nv4 at = p * nv_over(p[3]);
+            uv += at * by + from;
+            const nv4i less = uv < most;
+            uv = (nv4)(((nv4i)uv & less) | ((nv4i)most & ~less));
+            if (p[3] > 0.01f) {
+                p = at;
+                p[3] = 1.0f;
+            }
+        }
+        nv_put(v->pos, p);
+        nv_put_uv(v->uv, uv);
+        memcpy(v->col, &col, sizeof(col));
     }
 }
 
@@ -699,13 +772,15 @@ static void nv_mesh(const NwCmd *c)
         nv.stats.dropped++;
         return;
     }
+    if (program == NW_VU_TRIXUV || program == NW_VU_TRIGLASS || program == NW_VU_WATER) {
+        nv_shiny(c, &l, v, &mesh->mesh);
+        nv_draw_made(c, &m, nv_one_alpha(nv_byte(m.diffuse[3])), v, mesh->mesh.nverts, ibo, nidx);
+        return;
+    }
     for (uint32_t i = 0; i < mesh->mesh.nverts; i++) {
         const NwVifVertex *in = &mesh->mesh.verts[i];
         const float tex[4] = { in->tex[0], in->tex[1], in->tex[2], in->tex[3] };
         nv_vertex(&l, &v[i], in->pos, tex, in->col);
-    }
-    if (program == NW_VU_WATER && !m.surf) {
-        nv_water_uv(c, &m, v, mesh->mesh.nverts);
     }
     NvAlpha alpha = nv_mesh_alpha(mesh);
     if (program == NW_VU_TRICA) {

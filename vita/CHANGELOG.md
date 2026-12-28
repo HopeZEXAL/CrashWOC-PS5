@@ -4,6 +4,11 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.32
+
+- **Faster:** gems, glass and water, which the processor makes each frame. The second Warp Room has the most of them and ran
+  at about 50 frames a second.
+
 ## 0.31 (2026-12-28)
 
 In place of 0.28, which crashed in Bonzai Bonsai.
