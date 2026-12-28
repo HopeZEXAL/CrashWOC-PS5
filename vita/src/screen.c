@@ -18,6 +18,7 @@
 
 static uint32_t *nw_screen[2];
 static int nw_screen_back;
+static bool nw_screen_up;
 
 bool nw_screen_init(void)
 {
@@ -30,8 +31,6 @@ bool nw_screen_init(void)
     }
     nw_screen[0] = base;
     nw_screen[1] = nw_screen[0] + NW_SCREEN_W * NW_SCREEN_H;
-    nw_screen_clear();
-    nw_screen_show();
     return true;
 }
 
@@ -88,4 +87,10 @@ void nw_screen_show(void)
     sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     sceDisplayWaitSetFrameBuf();
     nw_screen_back ^= 1;
+    nw_screen_up = true;
+}
+
+bool nw_screen_shown(void)
+{
+    return nw_screen_up;
 }

@@ -4,6 +4,11 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.30
+
+- **Changed:** the text screen before the game only shows when there is something to do or to say: an import, new shaders, the
+  question about the disc image, or an error.
+
 ### 0.29
 
 - **New:** CONTINUE on top of the title menu, once there is an autosave: it loads the one played last.

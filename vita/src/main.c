@@ -515,9 +515,11 @@ int main(void)
         SDL_free(image);
     }
     nw_vt_graphics();
-    nw_vt_title();
-    nw_screen_print(3, NW_SCREEN_WHITE, "Loading...");
-    nw_screen_show();
+    if (nw_screen_shown()) { /* there was something to do: not its last line until the game's first picture */
+        nw_vt_title();
+        nw_screen_print(3, NW_SCREEN_WHITE, "Loading...");
+        nw_screen_show();
+    }
 
     NwSettings settings;
     nw_settings_defaults(&settings);
