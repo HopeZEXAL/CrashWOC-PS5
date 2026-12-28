@@ -4,10 +4,14 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
-### 0.28
+Nothing yet.
 
-- **Fixed:** after a visit to the home screen, or after the console slept, the music stopped and the next level was a black
-  screen. The system closes a program's files then; the game opens them again.
+## 0.28 (2026-12-27)
+
+In place of 0.27, which was up for a few hours; it has all of 0.27's changes.
+
+- **Fixed:** on some consoles (seen on a PS TV), after a visit to the home screen the music stopped and the next level was a
+  black screen. The system closes a program's files then; the game opens them again.
 
 ## 0.27 (2026-12-27)
 
