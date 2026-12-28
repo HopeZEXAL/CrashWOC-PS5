@@ -115,7 +115,11 @@ static NwMenuIn nw_native_in(void)
         nw_native_speak(Game.language);
     }
     nw_link_view(&nw_native.view);
+    const NwCheatsHave was = nw_native.view.save.cheats;
     nw_menusave_options(&nw_native.view.save);
+    if (nw_native.on && SDL_memcmp(&was, &nw_native.view.save.cheats, sizeof(was)) != 0) { /* a cheat was done */
+        nw_menusave_progress(&nw_native.progress, Level);
+    }
     if (!Game.vibration) {
         nw_native.view.s.controls.rumble = 0;
     }

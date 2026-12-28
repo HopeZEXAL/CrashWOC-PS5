@@ -4,6 +4,10 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.35
+
+- **New:** Options > Gameplay > Choose Cheats: invincibility, the powers, and every level's crystal, gems and relic.
+
 ### 0.34
 
 - **New:** Options > Gameplay > Movement Options sets every N. Hanced move by itself, for Crash, Coco and each vehicle.

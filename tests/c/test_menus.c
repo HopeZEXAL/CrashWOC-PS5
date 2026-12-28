@@ -7,6 +7,7 @@
 #include "menulayout.h"
 #include "menus/buttons.h"
 #include "menus/menu.h"
+#include "menus/cheats.h"
 #include "menus/movement.h"
 #include "menus/options.h"
 #include "menus/pause.h"
@@ -1839,7 +1840,9 @@ static void options_links(void)
                 CHECK(silent(&out) && nw_options_chosen(&m) == row);
                 continue;
             }
-            CHECK(out.act == NW_ACT_NONE && out.sound == NW_SOUND_OK && nw_menu_top(&m) == (row == NW_ROW_BUTTONS ? NW_SCREEN_BUTTONS : NW_SCREEN_MOVEMENT));
+            CHECK(out.act == NW_ACT_NONE && out.sound == NW_SOUND_OK && nw_menu_top(&m) == (row == NW_ROW_BUTTONS           ? NW_SCREEN_BUTTONS
+                                                                                         : row == NW_ROW_CHEATS ? NW_SCREEN_CHEATS
+                                                                                                                : NW_SCREEN_MOVEMENT));
         }
         if (row != NW_ROW_BUTTONS) {
             continue;
@@ -2029,6 +2032,49 @@ static void page_layout(void)
     printf("buttons: at most %d items of %d\n", most, NW_PAINT_ITEMS);
 }
 
+/* The cheats page: gives at once, asks before it takes away, and has a row in every tab. */
+static void cheats_page(void)
+{
+    static NwMenuView v;
+    view_of(&v, false);
+    save_of(false, nw_grades, NW_GRADE_COUNT, 0);
+    NwMenuIn in = menu_in();
+    in.view = &v;
+    NwMenu m = open_menu(&in, NW_SCREEN_CHEATS, 0);
+    CHECK(tap(&m, &in, CROSS).act == NW_ACT_NONE); /* no game yet */
+    v.save.cheats.valid = true;
+    for (int i = 0; i < NW_LEVELS; i++) {
+        v.save.cheats.items[i] = NW_HAVE_ALL;
+    }
+    NwCheatAsk a;
+    NwMenuOut out = tap(&m, &in, CROSS);
+    CHECK(out.act == NW_ACT_SET && out.row == NW_ROW_CHEATS && nw_cheat_of(out.value, &a));
+    CHECK(a.about == NW_CHEAT_FOR_INVINCIBLE && a.value == 1);
+    tap(&m, &in, DOWN);
+    out = tap(&m, &in, CROSS);
+    CHECK(nw_cheat_of(out.value, &a) && a.about == NW_CHEAT_FOR_POWERS && a.mask == 1 && a.value == 1);
+    v.save.cheats.powers = 1;
+    CHECK(tap(&m, &in, CROSS).act == NW_ACT_NONE);
+    nw_menu_draw(&m, &in, &paint);
+    out = tap(&m, &in, CROSS);
+    CHECK(out.act == NW_ACT_SET && nw_cheat_of(out.value, &a) && a.mask == 1 && a.value == 0);
+    CHECK(tap(&m, &in, CROSS).act == NW_ACT_NONE);
+    CHECK(!tap(&m, &in, TRIANGLE).pop && tap(&m, &in, CROSS).act == NW_ACT_NONE); /* back: not after all */
+    for (int tab = 0; tab < 1 + NW_ROOMS; tab++) {
+        for (int i = 0; i < 75; i++) {
+            nw_menu_draw(&m, &in, &paint);
+            CHECK(paint.dropped == 0);
+            out = tap(&m, &in, CROSS);
+            CHECK(out.act == NW_ACT_NONE || (nw_cheat_of(out.value, &a) && a.mask && !(a.value & ~a.mask)));
+            tap(&m, &in, DOWN);
+        }
+        tap(&m, &in, R1);
+    }
+    CHECK(!nw_cheat_of(0, &a) && !nw_cheat_of(-1, &a));
+    in.counted = true;
+    CHECK(tap(&m, &in, CROSS).act == NW_ACT_NONE); /* not in a time trial */
+}
+
 static NwMenuAct touches(const NwMenuOut *out)
 {
     const NwRow *r = nw_row(out->row);
@@ -2038,6 +2084,9 @@ static NwMenuAct touches(const NwMenuOut *out)
 static void carry_out(const NwMenuOut *out, NwMenuView *v)
 {
     NwBind b;
+    if (out->act == NW_ACT_SET && out->row == NW_ROW_CHEATS) {
+        return;
+    }
     if (out->act == NW_ACT_SET && out->row == NW_ROW_MOVEMENT_OPTIONS) {
         CHECK(nw_row_set(nw_row(out->row), v, &v->s, out->value));
         return;
@@ -2308,6 +2357,7 @@ int main(int argc, char **argv)
     words_table();
     counting();
     movement_page();
+    cheats_page();
     two_machines();
     if (argc == 2) {
         border(argv[1]);

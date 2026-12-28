@@ -78,7 +78,7 @@ typedef struct NwScreen {
 } NwScreen;
 
 #define NW_SCREENS(X) X(PAUSE, pause) X(QUESTION, question) X(OPTIONS, options) X(BUTTONS, buttons) X(LEVELS, levels) \
-    X(MOVEMENT, movement)
+    X(MOVEMENT, movement) X(CHEATS, cheats)
 
 #define NW_SCREEN_ID(id, name) NW_SCREEN_##id,
 enum { NW_SCREENS(NW_SCREEN_ID) NW_SCREEN_COUNT };

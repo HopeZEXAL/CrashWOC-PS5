@@ -36,6 +36,7 @@ typedef enum NwRowType {
     NW_TYPE_SIZE,
     NW_TYPE_MOVEMENT,
     NW_TYPE_CONTROLS,
+    NW_TYPE_CHEATS,
 } NwRowType;
 
 typedef enum NwMenuShown {
@@ -75,10 +76,21 @@ typedef struct NwMenuFacts {
 
 enum { NW_AUTOSAVE_OFF, NW_AUTOSAVE_ON, NW_AUTOSAVE_OVER_NEWER };
 
+#define NW_POWERS 6
+#define NW_CHEAT_LEVELS 35
+
+/* What the save has, by its own flags; items: what there is to have. */
+typedef struct NwCheatsHave {
+    bool valid, invincible;
+    uint8_t powers;
+    uint16_t items[NW_CHEAT_LEVELS], flags[NW_CHEAT_LEVELS];
+} NwCheatsHave;
+
 typedef struct NwSaveOptions {
     int music, sfx, language;
     bool surround, autosave;
     bool can_language, can_autosave, newer_autosave;
+    NwCheatsHave cheats;
 } NwSaveOptions;
 
 typedef struct NwMenuView {
@@ -195,6 +207,8 @@ typedef struct NwRow {
     S(HINTS_AND_FIXES, GAMEPLAY, "Gameplay", "Hints and fixes") \
     X(VEHICLE_HINTS, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "Vehicle control hints", vehicle_hints) \
     X(BUG_FIXES, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "PS2 bug fixes", bug_fixes) \
+    S(CHEATS_SECTION, GAMEPLAY, NULL, "Cheats") \
+    X(CHEATS, GAMEPLAY, LINK, SAVE, NOW, FIXED, NULL, "Choose cheats", cheats) \
     S(MINIGAMES, EXTRAS, "Extras", "Minigames") \
     X(HUB_MINIGAME, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "Crunch loading minigame", hub_minigame) \
     X(LOADING_MINIGAME, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "Play minigame on loading screen", \

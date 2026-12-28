@@ -76,6 +76,7 @@ _Static_assert(SDL_arraysize(nw_row_prompts) == NW_PROMPT_STYLES, "a name per pr
         char *: NW_TYPE_TEXT, \
         NwMovement: NW_TYPE_MOVEMENT, \
         NwControls: NW_TYPE_CONTROLS, \
+        NwCheatsHave: NW_TYPE_CHEATS, \
         NwResolution: NW_TYPE_SIZE)
 #define NW_CHOICES(list) .choice = list, .choices = SDL_arraysize(list)
 #define NW_ROW_SECTION(id_, tab_, panel_, name_, ...) \

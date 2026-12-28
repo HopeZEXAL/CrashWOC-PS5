@@ -278,6 +278,7 @@ target_link_libraries(nuworld_frontend PUBLIC nuworld_menus nuworld_vfs nuworld_
 add_library(nuworld_menus STATIC
   src/gameplay/movement.c
   src/menus/buttons.c
+  src/menus/cheats.c
   src/menus/movement.c
   src/menus/levels.c
   src/menus/link.c
