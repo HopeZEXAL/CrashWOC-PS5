@@ -4,7 +4,9 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
-Nothing yet.
+### 0.29
+
+- **New:** CONTINUE on top of the title menu, once there is an autosave: it loads the one played last.
 
 ## 0.28 (2026-12-27)
 

@@ -118,6 +118,7 @@ void ProcMenu(struct cursor_s *cursor, struct nupad_s *pad)
     if (nw_native_proc(cursor, pad)) {
         return;
     }
+    nw_menu_continue_before(cursor);
     int x = cursor->x;
     int menu = cursor->menu;
 
@@ -126,6 +127,7 @@ void ProcMenu(struct cursor_s *cursor, struct nupad_s *pad)
     ProcMenu__retail(cursor, pad);
     nw_nameentry_done(pad, typed, taken);
     nw_savemenu_proc(cursor, pad, x);
+    nw_menu_continue_after(cursor, menu);
     if (menu == 15 && cursor->menu != 15) {
         nw_nameentry_finish();
         nw_autosave_checkpoint(true);

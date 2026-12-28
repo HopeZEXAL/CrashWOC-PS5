@@ -398,6 +398,20 @@ static void nw_saves_submit(struct game_s *slot, bool deleting)
 void nw_saves_write(struct game_s *slot) { nw_saves_submit(slot, false); }
 void nw_saves_delete(struct game_s *slot) { nw_saves_submit(slot, true); }
 
+bool nw_saves_pick_auto(void)
+{
+    nw_saves_autos(true);
+    int n = nw_saves.latest;
+    if (n >= 0 && n / NW_SAVES_PAGE != nw_saves.page) {
+        nw_saves_turn(n / NW_SAVES_PAGE);
+    }
+    if (n < 0 || nw_saves_slot(n % NW_SAVES_PAGE)->empty) {
+        return false;
+    }
+    game = nw_saves_slot(n % NW_SAVES_PAGE);
+    return true;
+}
+
 void nw_saves_loaded(void)
 {
     int i = nw_saves_index(game);
