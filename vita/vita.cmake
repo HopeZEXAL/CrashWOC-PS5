@@ -1,7 +1,7 @@
 # CrashWOC-Vita: the Vita title. decomp.cmake links the game into it.
 include($ENV{VITASDK}/share/vita.cmake REQUIRED)
 set(NW_VITA_TITLEID "NWCRASH01")
-add_executable(crashwoc-nuworld vita/src/main.c vita/src/crash.c vita/src/screen.c vita/src/overlay.c vita/src/pads.c vita/src/render.c
+add_executable(crashwoc-nuworld vita/src/main.c vita/src/crash.c vita/src/screen.c vita/src/overlay.c vita/src/pads.c vita/src/files.c vita/src/render.c
   vita/src/options.c src/frontend/menulink.c
   vita/src/gpu_gxm.c vita/src/shaders.c src/platform/log.c src/platform/audio.c)
 set_target_properties(crashwoc-nuworld PROPERTIES LINKER_LANGUAGE CXX)
@@ -37,7 +37,7 @@ add_custom_command(OUTPUT ${nw_vita_pictures}
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews ${CMAKE_CURRENT_BINARY_DIR}/previews
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vita/tools/level_pictures.py ${nw_level_pictures}
   VERBATIM)
-vita_create_vpk(CrashWOC-Vita.vpk ${NW_VITA_TITLEID} eboot.bin VERSION 00.27 NAME "CrashWOC-Vita"
+vita_create_vpk(CrashWOC-Vita.vpk ${NW_VITA_TITLEID} eboot.bin VERSION 00.28 NAME "CrashWOC-Vita"
   FILE ${NUWORLD_VITA_ART}/icon0.png sce_sys/icon0.png
   FILE ${NUWORLD_VITA_ART}/pic0.png sce_sys/pic0.png
   FILE ${NUWORLD_VITA_ART}/bg0.png sce_sys/livearea/contents/bg0.png

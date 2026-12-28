@@ -11,6 +11,7 @@
 #include "app.h"
 #include "platform/buildid.h"
 #include "platform/crash.h"
+#include "platform/deadfile.h"
 #include "platform/paths.h"
 
 #ifdef _WIN32
@@ -75,8 +76,22 @@ static struct {
     SDL_Semaphore *wake;
     bool on;
     size_t size;
+    char *path;
     char text[NW_LOG_LATE], out[NW_LOG_LATE];
 } nw_log_late;
+
+/* The file again after the home screen closed it (src/vfs/vfs.c), at its end; with io held. */
+static SDL_IOStream *nw_log_again(SDL_IOStream *old)
+{
+    SDL_IOStream *file = nw_log_late.path ? SDL_IOFromFile(nw_log_late.path, "a") : NULL;
+    if (file) {
+        SDL_LockSpinlock(&nw_log.lock);
+        nw_log.file = file;
+        SDL_UnlockSpinlock(&nw_log.lock);
+        nw_close_dead(old);
+    }
+    return file;
+}
 
 static void nw_log_drain(void)
 {
@@ -88,8 +103,12 @@ static void nw_log_drain(void)
     nw_log_late.size = 0;
     SDL_UnlockSpinlock(&nw_log.lock);
     if (n && file) {
-        SDL_WriteIO(file, nw_log_late.out, n);
+        const bool wrote = SDL_WriteIO(file, nw_log_late.out, n) == n;
         SDL_FlushIO(file);
+        if ((!wrote || SDL_GetIOSize(file) < 0) && (file = nw_log_again(file))) {
+            SDL_WriteIO(file, nw_log_late.out, n);
+            SDL_FlushIO(file);
+        }
     }
     SDL_UnlockMutex(nw_log_late.io);
 }
@@ -589,6 +608,7 @@ bool nw_log_open(const char *root)
 #endif
     nw_log_start(file);
 #ifdef __vita__
+    SDL_asprintf(&nw_log_late.path, "%s" NW_PATHS_LOG, root);
     nw_log_late_start();
 #endif
     nw_log_header(root);

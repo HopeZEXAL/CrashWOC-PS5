@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "platform/deadfile.h"
 #include "platform/paths.h"
 #include "vfs/dat.h"
 #include "vfs/extract.h"
@@ -11,6 +12,8 @@
 struct NwVfsFile {
     SDL_IOStream *io;
     void *mem;
+    char *path; /* of one opened to read, to open it again; NULL for the others */
+    int64_t at;
 };
 
 typedef struct NwVfsScan {
@@ -382,7 +385,7 @@ static NwVfsFile *nw_vfs_open_canon(const NwVfs *vfs, const char *key)
     }
     SDL_free(path);
     SDL_IOStream *io = data ? SDL_IOFromConstMem(data, size) : NULL;
-    NwVfsFile *f = io ? SDL_malloc(sizeof(*f)) : NULL;
+    NwVfsFile *f = io ? SDL_calloc(1, sizeof(*f)) : NULL;
     if (!f) {
         if (io) {
             SDL_CloseIO(io);
@@ -431,22 +434,65 @@ NwVfsFile *nw_vfs_open(const NwVfs *vfs, const char *game_path, NwVfsMode mode)
         }
     }
     SDL_IOStream *io = SDL_IOFromFile(path, modes[mode]);
-    SDL_free(path);
     NwVfsFile *f = io ? SDL_calloc(1, sizeof(*f)) : NULL;
     if (!f) {
         if (io) {
             SDL_CloseIO(io);
         }
+        SDL_free(path);
         return NULL;
     }
     f->io = io;
+    if (mode == NW_VFS_READ) {
+        f->path = path;
+    } else {
+        SDL_free(path);
+    }
     return f;
+}
+
+/* The Vita closes a program's files behind its back while the home screen is up or the console sleeps: after that every
+ * use of them fails. Opens f again, to where it was; the memory card may take a moment to be back. */
+static bool nw_vfs_again(NwVfsFile *f)
+{
+    SDL_IOStream *io = NULL;
+#ifdef __vita__
+    for (int i = 0; f->path && !(io = SDL_IOFromFile(f->path, "rb")) && i < 20; i++) {
+        SDL_Delay(50);
+    }
+#else
+    io = f->path ? SDL_IOFromFile(f->path, "rb") : NULL;
+#endif
+    if (!io) {
+        return false;
+    }
+    if (SDL_SeekIO(io, f->at, SDL_IO_SEEK_SET) != f->at) {
+        SDL_CloseIO(io);
+        return false;
+    }
+    nw_close_dead(f->io);
+    f->io = io;
+    return true;
+}
+
+/* A failure after part of the bytes shows only in the next read. */
+static bool nw_vfs_fill(SDL_IOStream *io, uint8_t *dst, size_t size, size_t *n)
+{
+    size_t got = 1;
+    for (*n = 0; *n < size && got; *n += got) {
+        got = SDL_ReadIO(io, dst + *n, size - *n);
+    }
+    return *n == size || SDL_GetIOStatus(io) == SDL_IO_STATUS_EOF;
 }
 
 int64_t nw_vfs_read(NwVfsFile *f, void *dst, size_t size)
 {
-    size_t n = SDL_ReadIO(f->io, dst, size);
-    return n < size && SDL_GetIOStatus(f->io) == SDL_IO_STATUS_ERROR ? -1 : (int64_t)n;
+    size_t n;
+    if (!nw_vfs_fill(f->io, dst, size, &n) && (!nw_vfs_again(f) || !nw_vfs_fill(f->io, dst, size, &n))) {
+        return -1;
+    }
+    f->at += (int64_t)n;
+    return (int64_t)n;
 }
 
 int64_t nw_vfs_write(NwVfsFile *f, const void *src, size_t size)
@@ -462,12 +508,20 @@ int64_t nw_vfs_seek(NwVfsFile *f, int64_t offset, int whence)
         SDL_SetError("bad seek origin %d", whence);
         return -1;
     }
-    return SDL_SeekIO(f->io, offset, origins[whence]);
+    int64_t at = SDL_SeekIO(f->io, offset, origins[whence]);
+    if (at < 0 && nw_vfs_again(f)) {
+        at = SDL_SeekIO(f->io, offset, origins[whence]);
+    }
+    if (at >= 0) {
+        f->at = at;
+    }
+    return at;
 }
 
 int64_t nw_vfs_size(NwVfsFile *f)
 {
-    return SDL_GetIOSize(f->io);
+    const int64_t size = SDL_GetIOSize(f->io);
+    return size < 0 && nw_vfs_again(f) ? SDL_GetIOSize(f->io) : size;
 }
 
 void nw_vfs_close(NwVfsFile *f)
@@ -475,6 +529,7 @@ void nw_vfs_close(NwVfsFile *f)
     if (f) {
         SDL_CloseIO(f->io);
         SDL_free(f->mem);
+        SDL_free(f->path);
         SDL_free(f);
     }
 }
