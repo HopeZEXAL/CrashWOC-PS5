@@ -4,6 +4,11 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.39
+
+- **Fixed:** the game slowed down for a moment where a new voice line or music began, as in the Warp Room's scenes: it
+  waited for the memory card. The sound now waits by itself.
+
 ### 0.38
 
 - **Changed:** Choose Cheats is under Options > Extras now.

@@ -662,11 +662,21 @@ void nw_nusound_set_seamless_music(bool on)
     nw_irx_seamless = on;
 }
 
+static struct {
+    SDL_Mutex *lock; /* the module and the SPU; NULL: they run on the calling thread */
+    SDL_AtomicInt us, behind, waited;
+} nw_irx_thread;
+
 static int nw_irx_cd_read(int lsn, int sectors, uint8_t *dst)
 {
     size_t size = (size_t)sectors * NW_IRX_SECTOR;
     int64_t got = 0;
     if (irx.cd_dat && irx.cd_dat->file && lsn >= 0) {
+        /* The game waits for the lock held here: a playing stream waits for the card without it. */
+        if (nw_irx_thread.lock && !irx.CD_SPOT_TRANS &&
+            !nw_readahead_ready(irx.cd_dat->file, (int64_t)lsn * NW_IRX_SECTOR, size)) {
+            return 0;
+        }
         got = nw_readahead_read(irx.cd_dat->file, (int64_t)lsn * NW_IRX_SECTOR, dst, size);
     }
     if (got < 0) {
@@ -712,7 +722,8 @@ static void _CdHandleEvent(void)
         if (irx.cd_localcopy) {
             memcpy(irx.cd_writeptr, irx.cd_buffer + irx.cd_localstart, (size_t)irx.cd_readlen);
         }
-        int last_readptr = irx.cd_readptr, last_dataleft = irx.cd_dataleft;
+        const int last_readptr = irx.cd_readptr, last_dataleft = irx.cd_dataleft, last_readlen = irx.cd_readlen,
+                  last_localcopy = irx.cd_localcopy, last_localstart = irx.cd_localstart;
         uint8_t *last_writeptr = irx.cd_writeptr;
         irx.cd_readptr += irx.cd_readlen;
         irx.cd_dataleft -= irx.cd_readlen;
@@ -759,6 +770,9 @@ static void _CdHandleEvent(void)
                 irx.cd_readptr = last_readptr;
                 irx.cd_dataleft = last_dataleft;
                 irx.cd_writeptr = last_writeptr;
+                irx.cd_readlen = last_readlen;
+                irx.cd_localcopy = last_localcopy;
+                irx.cd_localstart = last_localstart;
                 irx.cd_stage = 2;
                 _CdStreamInt();
             }
@@ -1300,11 +1314,6 @@ static void nw_iop_catch_up(void)
         nw_iop_catch_up_to(iop.now_us());
     }
 }
-
-static struct {
-    SDL_Mutex *lock; /* the module and the SPU; NULL: they run on the calling thread */
-    SDL_AtomicInt us, behind, waited;
-} nw_irx_thread;
 
 static int SDLCALL nw_irx_run(void *user)
 {

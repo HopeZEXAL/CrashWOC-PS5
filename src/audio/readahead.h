@@ -12,6 +12,8 @@
 bool nw_readahead_start(void);
 /* Bytes read, fewer at the file's end; below 0: failed. */
 int64_t nw_readahead_read(NwVfsFile *f, int64_t offset, void *dst, size_t size);
+/* Whether nw_readahead_read has all of it at hand; if not, it is asked for ahead of the rest. */
+bool nw_readahead_ready(NwVfsFile *f, int64_t offset, size_t size);
 /* Before the file is closed. */
 void nw_readahead_forget(NwVfsFile *f);
 

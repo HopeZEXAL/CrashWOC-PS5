@@ -16,6 +16,7 @@ typedef struct NwAheadBlock {
     NwVfsFile *file;
     int64_t index;
     NwAheadState state;
+    bool now;     /* wanted by a stream that waits for it: before those only read ahead */
     int64_t size; /* fewer than a block at the file's end */
     uint64_t used;
     uint8_t *data;
@@ -66,6 +67,7 @@ static NwAheadBlock *nw_ahead_take(NwVfsFile *f, int64_t index, NwAheadState sta
         best->file = f;
         best->index = index;
         best->state = state;
+        best->now = false;
         best->size = 0;
         best->used = ++nw_ahead.clock;
     }
@@ -88,7 +90,7 @@ static NwAheadBlock *nw_ahead_oldest_wanted(void)
     NwAheadBlock *best = NULL;
     for (int i = 0; i < NW_AHEAD_BLOCKS; i++) {
         NwAheadBlock *b = &nw_ahead.blocks[i];
-        if (b->state == NW_AHEAD_WANTED && (!best || b->used < best->used)) {
+        if (b->state == NW_AHEAD_WANTED && (!best || b->now > best->now || (b->now == best->now && b->used < best->used))) {
             best = b;
         }
     }
@@ -218,6 +220,34 @@ int64_t nw_readahead_read(NwVfsFile *f, int64_t offset, void *dst, size_t size)
     }
     SDL_UnlockMutex(nw_ahead.lock);
     return failed && !done ? -1 : (int64_t)done;
+}
+
+bool nw_readahead_ready(NwVfsFile *f, int64_t offset, size_t size)
+{
+    if (!nw_ahead.on || offset < 0 || !size) {
+        return true;
+    }
+    bool ready = true;
+    SDL_LockMutex(nw_ahead.lock);
+    for (int64_t i = offset / NW_AHEAD_BLOCK; i <= (offset + (int64_t)size - 1) / NW_AHEAD_BLOCK; i++) {
+        NwAheadBlock *b = nw_ahead_find(f, i);
+        if (b && b->state == NW_AHEAD_READY) {
+            if (b->size < NW_AHEAD_BLOCK) {
+                break; /* the file's end */
+            }
+            continue;
+        }
+        ready = false;
+        b = b ? b : nw_ahead_take(f, i, NW_AHEAD_WANTED);
+        if (b) {
+            b->now = true;
+        }
+    }
+    if (!ready) {
+        SDL_SignalCondition(nw_ahead.wanted);
+    }
+    SDL_UnlockMutex(nw_ahead.lock);
+    return ready;
 }
 
 void nw_readahead_forget(NwVfsFile *f)
