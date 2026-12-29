@@ -4,6 +4,11 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.36
+
+- **Fixed:** the X-rays in Fahrenheit Frenzy covered the screen in solid green. The room and Crash's skeleton show through
+  the green again, and the rest of the level has its warm brown back.
+
 ### 0.35
 
 - **New:** Options > Gameplay > Choose Cheats: invincibility, the powers, and every level's crystal, gems and relic.

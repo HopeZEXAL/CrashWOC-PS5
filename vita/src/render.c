@@ -346,6 +346,8 @@ static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvSta
     }
     if (hi < m->gs.aref) { /* none passes */
         out[0].zwrite = out[0].alpha_write = false;
+        /* The game's fog goes by the Z in the frame, which a pane leaves alone: it has the fog of what is behind it. */
+        out[0].fog_far = mix && !m->tex && va.min == va.max && c->op == NW_CMD_DRAW;
         return m->gs.afail & 1;
     }
     if (mix && ta.edges && va.min >= 126 && m->gs.afail & 1 && !m->gs.zmsk) {
@@ -1552,7 +1554,7 @@ static void nv_fog(const NwPacket *p)
             }
             uint32_t e = nv_zclut(t, (uint32_t)z);
             float a = (float)(e >> 24) * (float)v->col[3] / (128.0f * 128.0f), *o = table[k], *m = keep[k];
-            a = SDL_min(a, 1.0f);
+            a = SDL_min(a, t->alpha ? 1.0f : 255.0f / 128.0f); /* past 1 it turns the frame into its negative: the X-rays */
             for (int j = 0; j < 3; j++) {
                 float col = (float)v->col[j] / 128.0f;
                 if (t->alpha) { /* the haze: the frame itself x the colour (and bent, which is left out) */
@@ -1567,16 +1569,23 @@ static void nv_fog(const NwPacket *p)
             }
         }
     }
+    bool negative = false;
     for (int i = 0; i < NV_FOG_SIZE; i++) {
+        negative |= keep[i][1] < -0.2f; /* the fogs that only just pass 1 are not worth the slower shader */
+    }
+    for (int i = 0; i < NV_FOG_SIZE; i++) {
+        const bool flip = negative && keep[i][1] < 0.0f;
         for (int j = 0; j < 3; j++) {
+            keep[i][j] = flip ? -keep[i][j] : keep[i][j];
             bytes[0][i][j] = nv_byte(table[i][j] * 255.0f + 0.5f);
             bytes[1][i][j] = nv_byte(keep[i][j] * 255.0f + 0.5f);
         }
         const uint8_t *m = bytes[1][i];
         coloured |= SDL_abs(m[0] - m[1]) > 2 || SDL_abs(m[1] - m[2]) > 2;
         bytes[0][i][3] = m[1];
-        bytes[1][i][3] = 255;
+        bytes[1][i][3] = flip ? 0 : 255;
     }
+    coloured |= negative;
     was_coloured = coloured;
     nv_gpu_fog(bytes, reach, coloured);
 }

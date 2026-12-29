@@ -32,6 +32,7 @@ typedef struct NvState {
     bool twice;      /* the blend is 2 x source x destination instead of mode */
     NvTest test;
     NvFog fog;
+    bool fog_far; /* the fog of the farthest depth, not of its own */
     float ref;
     unsigned tex; /* 0 none */
     bool clamp_u, clamp_v, linear;
@@ -56,7 +57,7 @@ unsigned nv_gpu_keep(bool keep);
 void nv_gpu_begin(void);
 void nv_gpu_end(void);
 /* The frame's fog by GS depth, 0 to zmax (farther is less); past it the last entry. Before the first fogged draw.
- * coloured: the factor is the second row's rgb, not the first's alpha. */
+ * coloured: the factor is the second row's rgb, not the first's alpha, and below zero where its alpha is 0. */
 #define NV_FOG_SIZE 512
 void nv_gpu_fog(const uint8_t rgba[2][NV_FOG_SIZE][4], float zmax, bool coloured);
 /* This frame's vertices, NULL when the frame's memory is full; written, in order and not read, before they are drawn. */

@@ -64,7 +64,7 @@ static const char fs[] =
     "#if TEX\n c*=texture(u_tex,v_uv);\n#endif\n"
     "#if TEST == 1\n if(c.a<u_ref.x) discard;\n#elif TEST == 2\n if(c.a>=u_ref.x) discard;\n#endif\n"
     "#if FOG\n vec4 f=textureProj(u_fogtex,vec3(v_fog.x,0.25*v_fog.y,v_fog.y));\n"
-    "#if FOGCOL\n vec3 m=textureProj(u_fogtex,vec3(v_fog.x,0.75*v_fog.y,v_fog.y)).rgb;\n#else\n float m=f.a;\n#endif\n"
+    "#if FOGCOL\n vec4 mm=textureProj(u_fogtex,vec3(v_fog.x,0.75*v_fog.y,v_fog.y)); vec3 m=mm.rgb*(mm.a*2.0-1.0);\n#else\n float m=f.a;\n#endif\n"
     " c.rgb=min(c.rgb,1.0)*m;\n"
     "#if FOG == 1\n c.rgb+=f.rgb;\n#endif\n#endif\n"
     "#if ASCOL\n c.rgb=c.aaa;\n#endif\n"
@@ -329,7 +329,7 @@ static GLuint state(const NvState *s, int vs)
     glUseProgram(p);
     glUniform4fv(glGetUniformLocation(p, "u_scale"), 1, s->scale);
     glUniform4f(glGetUniformLocation(p, "u_ref"), s->ref, 0, 0, 0);
-    glUniform4f(glGetUniformLocation(p, "u_fog"), g.fogscale, 0, 0, 0);
+    glUniform4f(glGetUniformLocation(p, "u_fog"), s->fog_far ? 0.0f : g.fogscale, 0, 0, 0);
     glUniform1i(glGetUniformLocation(p, "u_fogtex"), 1);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(s->zalways ? GL_ALWAYS : GL_LEQUAL);

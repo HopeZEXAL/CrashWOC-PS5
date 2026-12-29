@@ -833,7 +833,7 @@ static void nv_uniforms(const NvState *s, int vs, const NvLight *light, const fl
     if (sceGxmReserveVertexDefaultUniformBuffer(g.context, &u) < 0) {
         return;
     }
-    const float misc[4] = { uvoff ? uvoff[0] : 0.0f, uvoff ? uvoff[1] : 0.0f, g.fog_scale, 0.0f };
+    const float misc[4] = { uvoff ? uvoff[0] : 0.0f, uvoff ? uvoff[1] : 0.0f, s->fog_far ? 0.0f : g.fog_scale, 0.0f };
     if (lv) {
         nv_uniform(u, g.lv[vs], lv, 4);
     }
