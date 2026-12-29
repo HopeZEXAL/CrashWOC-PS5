@@ -4,6 +4,12 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.37
+
+- **Fixed:** the black box around the paper screens in Bonzai Bonsai, which also showed through walls. It was the place of
+  Coco's shadow: she now casts it, on the paper too.
+- **Fixed:** black squares in place of characters' shadows, after enough different ones had been drawn in a level.
+
 ### 0.36
 
 - **Fixed:** the X-rays in Fahrenheit Frenzy covered the screen in solid green. The room and Crash's skeleton show through

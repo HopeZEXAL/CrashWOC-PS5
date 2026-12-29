@@ -25,6 +25,7 @@ static struct {
     uint32_t jobcap;
     int width, height; /* the back buffer's, in GS pixels */
     bool back;         /* the draws go to the back buffer; the other targets are not made yet */
+    int target, shadows; /* the target's address, and that of the volume shadows' mask: the frame's stencil here */
     const NwWaves *waves;
     float (*joints)[16];
     uint32_t jointcap;
@@ -33,7 +34,7 @@ static struct {
     struct {
         const NwGpuTex *tex, *clut;
         unsigned gpu;
-    } recoloured[32]; /* textures under another's palette (the character shadows) */
+    } recoloured[1024]; /* textures under another's palette (a character's shadow: four to an animation) */
     uint32_t view; /* whose screen it is */
     float screen[16];
     struct {
@@ -101,7 +102,7 @@ static void nv_recoloured_free(const NwGpuTex *t)
     }
 }
 
-static unsigned nv_recoloured(const NwGpuTex *t, const NwGpuTex *clut)
+static unsigned nv_recoloured(const NwGpuTex *t, const NwGpuTex *clut, unsigned own)
 {
     size_t slot = SDL_arraysize(nv.recoloured);
     for (size_t i = 0; i < SDL_arraysize(nv.recoloured); i++) {
@@ -116,7 +117,7 @@ static unsigned nv_recoloured(const NwGpuTex *t, const NwGpuTex *clut)
     }
     nv.recoloured[slot].tex = t;
     nv.recoloured[slot].clut = clut;
-    return nv.recoloured[slot].gpu = nv_gpu_texture(&t->tex, &clut->tex);
+    return nv.recoloured[slot].gpu = nv_gpu_texture_recoloured(own, &t->tex, &clut->tex);
 }
 
 static void nv_skin_free(NwGpuSkin *sk);
@@ -208,6 +209,7 @@ typedef struct NvMaterial {
     unsigned gpu, own;  /* tex's, or a recoloured one; tex's */
     bool picture;       /* the pause screen's */
     const NwSurf *surf; /* it reads the frame: drawn as a tint over what is there, without the ripples */
+    bool shadows; /* the volume shadows' mask */
 } NvMaterial;
 
 /* What the alphas of a mesh or a texture span, in GS units (0x80 = 1.0); edges: only a cutout's rims are in between. It
@@ -316,6 +318,22 @@ static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvSta
     s.ref = ((float)m->gs.aref - 0.5f) / 128.0f;
     if (nv.cmd < nv.fog_end && !(s.blend && s.mode.as_colour)) {
         s.fog = s.blend && s.mode.dst == NW_BLEND_ONE ? NV_FOG_DIM : NV_FOG_MIX;
+    }
+    if (c->op == NW_CMD_VERTS && c->stencil) { /* a shadow's volume: counted where the scene is behind it */
+        s.depth_only = true;
+        s.blend = s.zwrite = s.alpha_write = false;
+        s.tex = 0;
+        s.fog = NV_FOG_NONE;
+        s.stencil = c->stencil > 0 ? NV_STENCIL_MORE : NV_STENCIL_LESS;
+        out[0] = s;
+        return 1;
+    }
+    if (m->shadows) {
+        s.stencil = NV_STENCIL_IN;
+        s.zwrite = s.alpha_write = false;
+        s.fog = NV_FOG_NONE;
+        out[0] = s;
+        return 1;
     }
     if (m->picture) { /* the frame's alpha is not the picture's to change */
         s.blend = s.alpha_write = false;
@@ -1247,12 +1265,20 @@ static void nv_verts(const NwCmd *c)
         m.gs.alpha = (uint8_t)c->alpha;
     }
     if (c->clut && m.tex) {
-        m.gpu = nv_recoloured(m.tex, c->clut);
+        m.gpu = nv_recoloured(m.tex, c->clut, m.own);
+        if (!m.gpu) { /* without its texture it is a black square */
+            nv.stats.dropped++;
+            return;
+        }
     }
     if (c->zclut && nv.fog_end) {
         return; /* in the draws already */
     }
-    if (c->zclut || c->exact || c->stencil || c->silhouette || c->first + c->count > nv.p->nverts ||
+    if (m.surf && nv.shadows && m.surf->addr == nv.shadows) { /* taken off the frame where the volumes counted */
+        m.surf = NULL;
+        m.shadows = true;
+    }
+    if (c->zclut || c->exact || c->stencil == NW_STENCIL_SHADOWED || c->silhouette || c->first + c->count > nv.p->nverts ||
         !c->count) {
         nv.stats.dropped++;
         return;
@@ -1633,6 +1659,7 @@ static void nv_run(const NwPacket *p)
     uint64_t since = SDL_GetTicksNS();
     nv_fog(p);
     nv.back = true;
+    nv.shadows = 0;
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
         nv_ahead(p, i);
@@ -1648,14 +1675,27 @@ static void nv_run(const NwPacket *p)
         }
         if (c->op == NW_CMD_TARGET) {
             nv.back = c->target.surf.addr == NW_SURF_BACK;
+            nv.target = c->target.surf.addr;
             if (nv.back) {
                 nv.width = c->target.width;
                 nv.height = c->target.height;
+                nv.view = UINT32_MAX;
             }
             continue;
         }
         if (c->op == NW_CMD_WAVES) {
             nv.waves = c->first < p->nwaves ? &p->waves[c->first] : NULL;
+            continue;
+        }
+        if (c->op == NW_CMD_VOLUMES) { /* the mask is as wide as this; its volumes are drawn over the frame */
+            nv.shadows = nv.target;
+            nv.width = c->volumes.width;
+            nv.view = UINT32_MAX;
+            continue;
+        }
+        if (!nv.back && c->op == NW_CMD_VERTS && nv.shadows == nv.target && nv.shadows && c->stencil &&
+            c->stencil != NW_STENCIL_SHADOWED) {
+            nv_verts(c);
             continue;
         }
         if (!nv.back) {

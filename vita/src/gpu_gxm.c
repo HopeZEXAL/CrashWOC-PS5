@@ -32,6 +32,7 @@
 typedef struct NvTexture {
     SceGxmTexture gxm;
     uint8_t sampler; /* clamp_u | clamp_v << 1 | linear << 2 */
+    uint8_t *palette; /* of a recoloured one, whose texels are another's */
 } NvTexture;
 
 typedef struct NvProgram {
@@ -79,7 +80,7 @@ static struct {
     int now_vs;
     const NvProgram *now_fs;
     unsigned now_tex;
-    int now_sampler, now_depth, now_scissor[4];
+    int now_sampler, now_depth, now_stencil, now_scissor[4];
     bool now_fog, now_depth_only, scene, full;
 } g;
 
@@ -278,6 +279,7 @@ bool nv_gxm_init(const NvShaders *shaders)
     NV_TRY(sceGxmDepthStencilSurfaceInit(&g.depth, SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24, SCE_GXM_DEPTH_STENCIL_SURFACE_TILED,
                                          dw, depth, NULL));
     sceGxmDepthStencilSurfaceSetBackgroundDepth(&g.depth, 1.0f);
+    sceGxmDepthStencilSurfaceSetBackgroundStencil(&g.depth, 0x7F);
 
     SceGxmShaderPatcherParams pp = { 0 };
     unsigned int vo = 0, fo = 0;
@@ -524,9 +526,34 @@ void nv_gpu_texture_free(unsigned tex)
 {
     NvTexture *t = (NvTexture *)(uintptr_t)tex;
     if (t) {
-        sceClibMspaceFree(g.pool, sceGxmTextureGetData(&t->gxm));
+        sceClibMspaceFree(g.pool, t->palette ? t->palette : sceGxmTextureGetData(&t->gxm));
         SDL_free(t);
     }
+}
+
+unsigned nv_gpu_texture_recoloured(unsigned tex, const NwTex *t, const NwTex *clut)
+{
+    const NvTexture *from = (const NvTexture *)(uintptr_t)tex;
+    NvTexture *made = from ? SDL_malloc(sizeof(*made)) : NULL;
+    uint8_t *mem = made ? nv_pool_alloc(64, 1024) : NULL;
+    if (!mem) {
+        SDL_free(made);
+        return 0;
+    }
+    uint8_t palette[256][4];
+    memcpy(palette, clut->clut, sizeof(palette));
+    for (int i = 0; i < 256 && !t->tcc; i++) {
+        palette[i][3] = 0x80;
+    }
+    memcpy(mem, palette, sizeof(palette));
+    *made = *from;
+    made->palette = mem;
+    if (sceGxmTextureSetPalette(&made->gxm, mem) < 0) {
+        sceClibMspaceFree(g.pool, mem);
+        SDL_free(made);
+        return 0;
+    }
+    return (unsigned)(uintptr_t)made;
 }
 
 void nv_gpu_idle(void)
@@ -650,8 +677,8 @@ void nv_gpu_begin(void)
     g.now_depth_only = false;
     sceGxmSetFrontFragmentProgramEnable(g.context, SCE_GXM_FRAGMENT_PROGRAM_ENABLED);
     sceGxmSetCullMode(g.context, SCE_GXM_CULL_NONE);
-    sceGxmSetFrontStencilFunc(g.context, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
-                              SCE_GXM_STENCIL_OP_KEEP, 0, 0);
+    sceGxmSetFrontStencilRef(g.context, 0x80);
+    g.now_stencil = -1;
     /* The game clears what it wants cleared; this is for what it leaves. */
     NvVertex *v = nv_gpu_verts(4);
     for (int k = 0; v && k < 4; k++) {
@@ -774,6 +801,16 @@ static bool nv_state(const NvState *s, int vs)
         g.now_depth = depth;
         sceGxmSetFrontDepthFunc(g.context, s->zalways ? SCE_GXM_DEPTH_FUNC_ALWAYS : SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
         sceGxmSetFrontDepthWriteEnable(g.context, s->zwrite ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
+    }
+    if (g.now_stencil != (int)s->stencil) {
+        g.now_stencil = (int)s->stencil;
+        const bool in = s->stencil == NV_STENCIL_IN, counts = s->stencil != NV_STENCIL_NONE && !in;
+        sceGxmSetFrontStencilFunc(g.context, in ? SCE_GXM_STENCIL_FUNC_LESS_EQUAL : SCE_GXM_STENCIL_FUNC_ALWAYS,
+                                  SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
+                                  s->stencil == NV_STENCIL_MORE   ? SCE_GXM_STENCIL_OP_INCR_WRAP
+                                  : s->stencil == NV_STENCIL_LESS ? SCE_GXM_STENCIL_OP_DECR_WRAP
+                                                                  : SCE_GXM_STENCIL_OP_KEEP,
+                                  0xFF, counts ? 0xFF : 0);
     }
     if (memcmp(g.now_scissor, s->scissor, sizeof(g.now_scissor)) != 0) {
         memcpy(g.now_scissor, s->scissor, sizeof(g.now_scissor));

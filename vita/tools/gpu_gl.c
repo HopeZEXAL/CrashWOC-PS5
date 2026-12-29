@@ -248,6 +248,11 @@ void nv_gpu_buffer_free(unsigned b)
     glDeleteBuffers(1, &b);
 }
 
+unsigned nv_gpu_texture_recoloured(unsigned tex, const NwTex *t, const NwTex *clut)
+{
+    return tex ? nv_gpu_texture(t, clut) : 0;
+}
+
 void nv_gpu_texture_free(unsigned t)
 {
     glDeleteTextures(1, &t);
@@ -273,7 +278,8 @@ void nv_gpu_begin(void)
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0, 0, 0, 1);
     glClearDepth(1.0);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClearStencil(0x7F);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 }
 
 void nv_gpu_end(void)
@@ -334,6 +340,9 @@ static GLuint state(const NvState *s, int vs)
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(s->zalways ? GL_ALWAYS : GL_LEQUAL);
     glDepthMask(s->zwrite);
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(s->stencil == NV_STENCIL_IN ? GL_LEQUAL : GL_ALWAYS, 0x80, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, s->stencil == NV_STENCIL_MORE ? GL_INCR_WRAP : s->stencil == NV_STENCIL_LESS ? GL_DECR_WRAP : GL_KEEP);
     glColorMask(!s->depth_only, !s->depth_only, !s->depth_only, s->alpha_write && !s->depth_only);
     if (s->twice) {
         glEnable(GL_BLEND);
