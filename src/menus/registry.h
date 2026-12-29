@@ -229,8 +229,6 @@ typedef struct NwRow {
     S(HINTS_AND_FIXES, GAMEPLAY, "Gameplay", "Hints and fixes") \
     X(VEHICLE_HINTS, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "Vehicle control hints", vehicle_hints) \
     X(BUG_FIXES, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "PS2 bug fixes", bug_fixes) \
-    S(CHEATS_SECTION, GAMEPLAY, NULL, "Cheats") \
-    X(CHEATS, GAMEPLAY, LINK, SAVE, NOW, FIXED, NULL, "Choose cheats", cheats) \
     S(MINIGAMES, EXTRAS, "Extras", "Minigames") \
     X(HUB_MINIGAME, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "Crunch loading minigame", hub_minigame) \
     X(LOADING_MINIGAME, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "Play minigame on loading screen", \
@@ -248,6 +246,8 @@ typedef struct NwRow {
     S(FUN, EXTRAS, "Extras", "Fun") \
     X(HOLIDAY, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "Holiday changes", holiday) \
     X(WOMBAT, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "WOMBAT cheat", wombat) \
+    S(CHEATS_SECTION, EXTRAS, NULL, "Cheats") \
+    X(CHEATS, EXTRAS, LINK, SAVE, NOW, FIXED, NULL, "Choose cheats", cheats) \
     S(RECORDS, TRIALS, NULL, "Records") \
     X(LONG_NAMES, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Names of up to 8 letters", long_time_names) \
     X(RELIC_SPIN, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Turning relic on records", relic_spin) \
