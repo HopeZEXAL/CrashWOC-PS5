@@ -4,6 +4,10 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.38
+
+- **Changed:** Choose Cheats is under Options > Extras now.
+
 ### 0.37
 
 - **Fixed:** the black box around the paper screens in Bonzai Bonsai, which also showed through walls. It was the place of
