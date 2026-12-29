@@ -820,13 +820,20 @@ static bool nv_state(const NvState *s, int vs)
         sceGxmSetFrontDepthFunc(g.context, s->zalways ? SCE_GXM_DEPTH_FUNC_ALWAYS : SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
         sceGxmSetFrontDepthWriteEnable(g.context, s->zwrite ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
     }
-    if (g.now_stencil != (int)s->stencil) {
-        g.now_stencil = (int)s->stencil;
-        const bool in = s->stencil == NV_STENCIL_IN, counts = s->stencil != NV_STENCIL_NONE && !in;
-        sceGxmSetFrontStencilFunc(g.context, in ? SCE_GXM_STENCIL_FUNC_LESS_EQUAL : SCE_GXM_STENCIL_FUNC_ALWAYS,
+    const int stencil = (int)s->stencil | (s->stencil == NV_STENCIL_AT ? s->at << 8 : 0);
+    if (g.now_stencil != stencil) {
+        g.now_stencil = stencil;
+        const bool in = s->stencil == NV_STENCIL_IN, at = s->stencil == NV_STENCIL_AT;
+        const bool again = s->stencil == NV_STENCIL_AGAIN, once = s->stencil == NV_STENCIL_ONCE || again;
+        const bool clear = s->stencil == NV_STENCIL_CLEAR;
+        const bool counts = s->stencil != NV_STENCIL_NONE && !in && !at;
+        sceGxmSetFrontStencilRef(g.context, at ? 0x7Fu + s->at : clear || s->stencil == NV_STENCIL_ONCE ? 0x7Fu : 0x80u);
+        sceGxmSetFrontStencilFunc(g.context, in ? SCE_GXM_STENCIL_FUNC_LESS_EQUAL
+                                             : at || once ? SCE_GXM_STENCIL_FUNC_EQUAL : SCE_GXM_STENCIL_FUNC_ALWAYS,
                                   SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
-                                  s->stencil == NV_STENCIL_MORE   ? SCE_GXM_STENCIL_OP_INCR_WRAP
+                                  s->stencil == NV_STENCIL_MORE || once ? SCE_GXM_STENCIL_OP_INCR_WRAP
                                   : s->stencil == NV_STENCIL_LESS ? SCE_GXM_STENCIL_OP_DECR_WRAP
+                                  : clear                         ? SCE_GXM_STENCIL_OP_REPLACE
                                                                   : SCE_GXM_STENCIL_OP_KEEP,
                                   0xFF, counts ? 0xFF : 0);
     }

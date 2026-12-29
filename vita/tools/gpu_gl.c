@@ -11,6 +11,12 @@
 #include "gfx/vif.h"
 #include "gpu.h"
 
+#ifndef GL_EQUAL
+#define GL_EQUAL 0x0202
+#endif
+#ifndef GL_REPLACE
+#define GL_REPLACE 0x1E01
+#endif
 #ifndef GL_SRC_COLOR
 #define GL_SRC_COLOR 0x0300
 #endif
@@ -352,8 +358,9 @@ static GLuint state(const NvState *s, int vs)
     glDepthFunc(s->zalways ? GL_ALWAYS : GL_LEQUAL);
     glDepthMask(s->zwrite);
     glEnable(GL_STENCIL_TEST);
-    glStencilFunc(s->stencil == NV_STENCIL_IN ? GL_LEQUAL : GL_ALWAYS, 0x80, 0xFF);
-    glStencilOp(GL_KEEP, GL_KEEP, s->stencil == NV_STENCIL_MORE ? GL_INCR_WRAP : s->stencil == NV_STENCIL_LESS ? GL_DECR_WRAP : GL_KEEP);
+    glStencilFunc(s->stencil == NV_STENCIL_IN ? GL_LEQUAL : s->stencil == NV_STENCIL_AT || s->stencil == NV_STENCIL_ONCE || s->stencil == NV_STENCIL_AGAIN ? GL_EQUAL : GL_ALWAYS,
+                  s->stencil == NV_STENCIL_AT ? 0x7F + s->at : s->stencil == NV_STENCIL_CLEAR || s->stencil == NV_STENCIL_ONCE ? 0x7F : 0x80, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, s->stencil == NV_STENCIL_MORE || s->stencil == NV_STENCIL_ONCE || s->stencil == NV_STENCIL_AGAIN ? GL_INCR_WRAP : s->stencil == NV_STENCIL_LESS ? GL_DECR_WRAP : s->stencil == NV_STENCIL_CLEAR ? GL_REPLACE : GL_KEEP);
     glColorMask(!s->depth_only, !s->depth_only, !s->depth_only, s->alpha_write && !s->depth_only);
     if (s->twice) {
         glEnable(GL_BLEND);

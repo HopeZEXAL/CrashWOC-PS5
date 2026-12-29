@@ -25,8 +25,19 @@ typedef enum NvTest { NV_TEST_NONE, NV_TEST_PASS, NV_TEST_FAIL } NvTest; /* alph
 /* NV_FOG_MIX: colour x the table's factor + its colour; NV_FOG_DIM: the factor alone, for draws that add or subtract. */
 typedef enum NvFog { NV_FOG_NONE, NV_FOG_MIX, NV_FOG_DIM } NvFog;
 
-/* The frame starts at none; NV_STENCIL_IN draws where more was counted in than out. */
-typedef enum NvStencil { NV_STENCIL_NONE, NV_STENCIL_MORE, NV_STENCIL_LESS, NV_STENCIL_IN } NvStencil;
+/* The frame starts at none; NV_STENCIL_IN draws where more was counted in than out, NV_STENCIL_AT where NvState.at was
+ * counted; NV_STENCIL_ONCE draws where none was, and counts itself, NV_STENCIL_AGAIN once more where
+ * that was; NV_STENCIL_CLEAR takes it back to none. */
+typedef enum NvStencil {
+    NV_STENCIL_NONE,
+    NV_STENCIL_MORE,
+    NV_STENCIL_LESS,
+    NV_STENCIL_IN,
+    NV_STENCIL_AT,
+    NV_STENCIL_ONCE,
+    NV_STENCIL_AGAIN,
+    NV_STENCIL_CLEAR,
+} NvStencil;
 
 typedef struct NvState {
     bool depth_only; /* no colour, and no shading for it */
@@ -34,6 +45,7 @@ typedef struct NvState {
     NwMtlBlend mode; /* as_colour: the shader writes the alpha as the colour */
     bool twice;      /* the blend is 2 x source x destination instead of mode */
     NvStencil stencil;
+    uint8_t at;
     NvTest test;
     NvFog fog;
     bool fog_far; /* the fog of the farthest depth, not of its own */

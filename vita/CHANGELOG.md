@@ -4,6 +4,21 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.41
+
+Every level against the PC version, spot by spot.
+
+- **Fixed:** the lights that move with the game were missing. Bug Lite is dark away from the fireflies, the submarine's lamp
+  lights the sea floor, and the coloured lights go over the walls of the space station.
+- **Fixed:** walls, bridges and pillars close by that could be missing in some levels.
+- **Fixed:** the Atlasphere's glass and rings, which were black in some levels and washed out in others.
+- **Fixed:** outline crates were nearly black instead of see-through, and black in Fahrenheit Frenzy's X-rays.
+- **Fixed:** signs and panels that stayed out of the X-rays' colours.
+- **Fixed:** the lights on Force of Nature's trees had lost their colours.
+- **Fixed:** a dark band over the water in Tsunami's haze, mist that showed through the water in Jungle Rumble, and the glints
+  on H2 Oh No's glass.
+- **Fixed:** the pattern in the electric balls of the weather boss.
+
 ### 0.40
 
 - **Fixed:** walls and whole rooms missing in the mech parts of Droid Void.

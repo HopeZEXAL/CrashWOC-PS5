@@ -247,7 +247,12 @@ void nw_wide_keep_hidden(bool on)
     nw_wide_hidden = on;
 }
 
-/* Whether a hidden instance is drawn: with nw_wide_keep_hidden, when its sphere crosses a side of retail's 4:3 view. */
+/* How near the camera a hidden instance is drawn after all: the game's lists go by the camera's rail and leave out walls,
+ * bridges and pillars that are in plain sight from some places. */
+#define NW_WIDE_NEAR 20.0f
+
+/* Whether a hidden instance is drawn: with nw_wide_keep_hidden, when its sphere crosses a side of retail's 4:3 view or is
+ * near. */
 int nw_wide_pvs(const struct nugscn_s *scene, const struct nuinstance_s *inst)
 {
     if (!nw_wide_hidden || Level == NW_WIDE_DROID_VOID) {
@@ -266,7 +271,8 @@ int nw_wide_pvs(const struct nugscn_s *scene, const struct nuinstance_s *inst)
         float z = c->x * m->_02 + c->y * m->_12 + c->z * m->_22 + m->_32 - cam->_32;
         float side = fabsf(x * cam->_00 + y * cam->_01 + z * cam->_02);
         float depth = x * cam->_20 + y * cam->_21 + z * cam->_22;
-        if ((side - depth * edge) / len + g->cntr_r * scale > 0.0f) {
+        const float r = g->cntr_r * scale;
+        if ((side - depth * edge) / len + r > 0.0f || (depth - r < NW_WIDE_NEAR && depth + r > 0.0f)) {
             return 1;
         }
     }

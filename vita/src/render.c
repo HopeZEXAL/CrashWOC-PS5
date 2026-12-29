@@ -31,6 +31,10 @@ static struct {
     float (*joints)[16];
     uint32_t jointcap;
     uint32_t fog_end; /* the draws before this command are under the frame's fog */
+    bool hazy;      /* the fog has a colour that shows */
+    bool negative;  /* the fog has a part that turns the frame into its negative: the X-rays */
+    float fog_step; /* of GS depth, from one of fog's to the next */
+    uint8_t fog[2][NV_FOG_SIZE][4]; /* nv_gpu_fog's */
     uint32_t cmd;
     struct {
         const NwGpuTex *tex, *clut;
@@ -49,6 +53,7 @@ static struct {
     uint32_t ntables;
     unsigned snapshot; /* the picture behind the pause screen, 0 none */
     bool snapped;
+    bool tinted;   /* NV_STENCIL_ONCE left its counts in the stencil */
     float part[2]; /* of the frame's width, from and to */
     NvStats stats;
 } nv = { .width = 640, .height = 256, .back = true };
@@ -300,6 +305,8 @@ static NvAlpha nv_one_alpha(uint8_t a)
     return (NvAlpha){ a, a, false };
 }
 
+static NwVuProgram nv_program_of(const NwVuProg *mpg, bool skin);
+
 static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvState out[2])
 {
     NvState s = { .zalways = m->gs.ztst < 2, .zwrite = !m->gs.zmsk, .alpha_write = true };
@@ -344,11 +351,23 @@ static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvSta
     }
     if (m->surf) { /* nv_tint made its colours */
         s.blend = s.twice = true;
-        s.zwrite = s.zwrite && nv.snapped; /* the pause screen lays its picture around the gems by their depth */
         s.fog = NV_FOG_NONE;
+        s.stencil = NV_STENCIL_ONCE; /* the game lays the near side over the far one, all of the same copy of the frame */
+        nv.tinted = true;
         s.scale[0] = s.scale[1] = s.scale[2] = s.scale[3] = 1.0f;
         out[0] = s;
-        return 1;
+        if (nv.cmd >= nv.fog_end || !nv.hazy) {
+            return 1;
+        }
+        /* The frame has its fog already, whose own colour the tint is not meant for: that much of it back. */
+        s.twice = false;
+        s.mode = (NwMtlBlend){ NW_BLEND_ADD, NW_BLEND_SRC_ALPHA, NW_BLEND_ONE, false };
+        s.zwrite = false;
+        s.fog = NV_FOG_MIX;
+        s.stencil = NV_STENCIL_AGAIN;
+        s.scale[0] = s.scale[1] = s.scale[2] = 0.0f;
+        out[1] = s;
+        return 2;
     }
     /* A recoloured texture's alphas are not known. */
     NvAlpha ta = !m->tex ? (NvAlpha){ 128, 128, false } : m->gpu != m->own ? (NvAlpha){ 0, 255, false } : nv_tex_alpha(m->tex);
@@ -365,8 +384,10 @@ static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvSta
     }
     if (hi < m->gs.aref) { /* none passes */
         out[0].zwrite = out[0].alpha_write = false;
-        /* The game's fog goes by the Z in the frame, which a pane leaves alone: it has the fog of what is behind it. */
-        out[0].fog_far = mix && !m->tex && va.min == va.max && c->op == NW_CMD_DRAW;
+        /* The game's fog goes by the Z in the frame, which a pane leaves alone: it has the fog of what is behind it. Only the
+         * X-rays tell, where it may be past the change; the rest is near enough what it is on. */
+        out[0].fog_far = nv.negative && mix && va.min == va.max && c->op == NW_CMD_DRAW &&
+                         nv_program_of(c->mpg, false) == NW_VU_TRICU;
         return m->gs.afail & 1;
     }
     if (mix && ta.edges && va.min >= 126 && m->gs.afail & 1 && !m->gs.zmsk) {
@@ -374,7 +395,8 @@ static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvSta
         out[0].ref = SDL_min(s.ref, 0.5f);
         return 1;
     }
-    bool additive = s.blend && s.mode.dst == NW_BLEND_ONE;
+    /* A mesh's glow hides what comes behind it where it is strongest, as the weather boss's bolts do. */
+    bool additive = s.blend && s.mode.dst == NW_BLEND_ONE && c->op != NW_CMD_DRAW;
     if (m->gs.afail & 1 && (m->gs.zmsk || additive)) {
         out[0].zwrite = false; /* both passes write the colour alone */
         return 1;
@@ -389,16 +411,23 @@ static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvSta
     return 2;
 }
 
+static uint8_t nv_byte(float v)
+{
+    return (uint8_t)(v < 0.0f ? 0.0f : v > 255.0f ? 255.0f : v);
+}
+
 /* A copy of the frame x colour, laid over the frame it came from: what is there x (1 + alpha x (colour - 1)). */
 static void nv_tint(const NvMaterial *m, NvVertex *v, uint32_t n)
 {
     bool mix = m->gs.abe && m->gs.alpha == 0x44;
     for (uint32_t i = 0; i < n; i++) {
-        float a = mix ? SDL_min((float)v[i].col[3] / 128.0f, 1.0f) : 1.0f;
+        float a = mix ? SDL_min((float)v[i].col[3] / 128.0f, 1.0f) : 1.0f, all = 0.0f;
         for (int k = 0; k < 3; k++) {
             float t = 1.0f + a * ((float)v[i].col[k] / 128.0f - 1.0f);
             v[i].col[k] = (uint8_t)(t * 127.5f + 0.5f);
+            all += t;
         }
+        v[i].col[3] = nv_byte((1.0f - all / 3.0f) * 255.0f); /* nv_states' second pass */
     }
 }
 
@@ -493,11 +522,6 @@ static void nv_rect(const NwCmd *c)
         memcpy(v[k].col, c->rect.rgba, 4);
     }
     nv_draw(c, &m, nv_one_alpha(c->rect.rgba[3]), v, 4, NV_QUADS, 6);
-}
-
-static uint8_t nv_byte(float v)
-{
-    return (uint8_t)(v < 0.0f ? 0.0f : v > 255.0f ? 255.0f : v);
 }
 
 /* A triangle geom's vertex through its program (gfx/vu.c's vertex shader). */
@@ -707,12 +731,11 @@ static void nv_shiny(const NwCmd *c, const NvLit *l, NvVertex *v, const NwVifMes
     }
     const NwView *view = &nv.p->views[c->view];
     const float half[2] = { 8.0f * (float)nv.width, 8.0f * (float)nv.height };
-    nv4 by = { 0 }, from = { 0 }, most = { 0 };
+    nv4 by = { 0 }, from = { 0 };
     for (int k = 0; k < 2; k++) {
         const float scale = m->vu[4 + k], size = m->vu[6 + k];
         by[k] = k ? -half[k] * scale : half[k] * scale;
         from[k] = (half[k] + (float)view->xyoffset[k] + size * 8.0f - 32768.0f) * scale;
-        most[k] = (size - 1.0f) * scale * 16.0f;
     }
     for (uint32_t i = 0; i < n; i++, in++, v++) {
         __builtin_prefetch(in + 6);
@@ -721,8 +744,6 @@ static void nv_shiny(const NwCmd *c, const NvLit *l, NvVertex *v, const NwVifMes
         if (p[3] > 0.0f) {
             const nv4 at = p * nv_over(p[3]);
             uv += at * by + from;
-            const nv4i less = uv < most;
-            uv = (nv4)(((nv4i)uv & less) | ((nv4i)most & ~less));
             if (p[3] > 0.01f) {
                 p = at;
                 p[3] = 1.0f;
@@ -812,7 +833,7 @@ static bool nv_water(const NwCmd *c, const NvLit *l, const NwGpuMesh *mesh, unsi
             const float scale = m->vu[4 + k], size = m->vu[6 + k];
             w.by[k] = k ? -half[k] * scale : half[k] * scale;
             w.from[k] = (half[k] + (float)view->xyoffset[k] + size * 8.0f - 32768.0f) * scale;
-            w.most[k] = (size - 1.0f) * scale * 16.0f;
+            w.most[k] = 1e6f; /* the game's holds the last pixel, which by the vertex bends all of a large triangle */
         }
         w.share = m->vu[2];
     }
@@ -1361,8 +1382,197 @@ static void nv_cloud(const NwCmd *c, const NvMaterial *m)
     }
 }
 
+static uint32_t nv_zclut(const NwZClut *t, uint32_t z)
+{
+    uint32_t i = z < t->base ? t->far : z - t->base >= 256u << t->shift ? t->near : (z >> t->shift) & 0xFFu;
+    uint32_t c = i == NW_ZCLUT_ZERO ? 0 : t->clut[i == NW_ZCLUT_WRAP ? (z >> t->shift) & 0xFFu : i & 0xFFu];
+    uint32_t a = c >> 24;
+    if (t->spot) {
+        return a >= 128 && ((t->clear_z[0] && z <= t->clear_z[0]) || (t->clear_z[1] && z >= t->clear_z[1])) ? 0 : c;
+    }
+    if (t->clear) {
+        a = a < 128 && z <= t->clear_z[0] ? 128 : a;
+        a = a >= 128 && z >= t->clear_z[1] ? 0 : a;
+    }
+    return (c & 0xFFFFFFu) | a << 24;
+}
+
+/* The blend of the draws that go by a table over the depth: 0x44 a fog, 0x54 the soft focus, the others a light's; 0 for the
+ * other draws. */
+static unsigned nv_zmode(const NwPacket *p, const NwCmd *c)
+{
+    if (c->op != NW_CMD_VERTS || !c->zclut || c->zclut > p->nzcluts || !c->count || c->first + c->count > p->nverts ||
+        c->mtl == NW_MTL_NONE) {
+        return 0;
+    }
+    return c->alpha ? c->alpha & 0xFFu : p->mtls[c->mtl].gs.alpha;
+}
+
+static void nv_untint(void)
+{
+    NvVertex *v = nv.tinted ? nv_gpu_verts(4) : NULL;
+    if (!v) {
+        return;
+    }
+    for (int k = 0; k < 4; k++) {
+        v[k] = (NvVertex){ { k & 1 ? 1.0f : -1.0f, k >> 1 ? 1.0f : -1.0f, 0.0f, 1.0f }, { 0.0f, 0.0f }, { 0 } };
+    }
+    const NvState s = { .depth_only = true, .zalways = true, .stencil = NV_STENCIL_CLEAR,
+                        .scissor = { 0, 0, NV_WIDTH - 1, NV_HEIGHT - 1 } };
+    nv_gpu_draw(&s, v, 4, NV_QUADS, 6);
+    nv.stats.draws++;
+    nv.tinted = false;
+}
+
+/* A light on what is there within its reach (NuLightProcessSpot): the console's GPU cannot read the depth a table goes by,
+ * so the stencil counts how many of the table's steps the scene is behind, and each step is drawn where that is its count.
+ * 0x48 adds the light's colour, 0x41 brightens the frame, 0x09 darkens it away from the light. */
+#define NV_SPOT_BANDS 24
+
+static void nv_spot(const NwCmd *c)
+{
+    nv_untint();
+    const NwZClut *t = &nv.p->zcluts[c->zclut - 1];
+    const NwVuSpriteVertex *in = nv.p->verts + c->first;
+    const unsigned mode = nv_zmode(nv.p, c);
+    /* The table's steps, from the farthest; the first and the last are all that is past them. */
+    struct { float alpha; uint32_t z; } cell[258], band[NV_SPOT_BANDS + 1];
+    const uint32_t step = 1u << t->shift, from = t->base >> t->shift;
+    uint32_t cells = 0, bands = 0, rgb = 0;
+    float swing = 0.0f;
+    for (uint32_t k = 0; k < 258; k++) {
+        const uint32_t z = k ? (from + k - 1) << t->shift : 0;
+        const uint32_t at = !k ? (t->base ? t->base - 1 : 0) : SDL_max(z + step / 2, t->base);
+        if (z > 0x7FFFFFu) {
+            break;
+        }
+        const uint32_t e = nv_zclut(t, at);
+        cell[cells].alpha = (float)(e >> 24) / 128.0f;
+        cell[cells].z = z;
+        swing += cells ? fabsf(cell[cells].alpha - cell[cells - 1].alpha) : 0.0f;
+        rgb = (e >> 24) > (rgb >> 24) ? e : rgb;
+        cells++;
+    }
+    const float most = swing / (float)(mode == 0x09 ? NV_SPOT_BANDS - 2 : 8) + 1e-4f;
+    for (uint32_t k = 0; k < cells;) {
+        float sum = 0.0f;
+        uint32_t n = 0;
+        while (k + n < cells && (fabsf(cell[k + n].alpha - cell[k].alpha) <= most || bands == NV_SPOT_BANDS)) {
+            sum += cell[k + n++].alpha;
+        }
+        band[bands].alpha = sum / (float)n < 1.0f / 128.0f ? 0.0f : sum / (float)n;
+        band[bands++].z = cell[k].z;
+        k += n;
+    }
+    float all = 0.0f, g[16];
+    for (uint32_t i = 0; i < c->count; i++) {
+        all = SDL_max(all, (float)in[i].col[3]);
+    }
+    NvVertex *mark = nv_gpu_verts(bands * 4);
+    NvVertex *v = mark ? nv_gpu_verts(c->count) : NULL;
+    if (!v) {
+        nv.stats.dropped++;
+        return;
+    }
+    nv_gs(&nv.p->views[c->view], g);
+    g[12] += 1.0f / (float)nv.width;
+    g[13] -= 1.0f / (float)nv.height;
+    float x0 = 1.0f, y0 = 1.0f, x1 = -1.0f, y1 = -1.0f;
+    for (uint32_t i = 0; i < c->count; i++) {
+        const float x = in[i].pos[0] * g[0] + g[12], y = in[i].pos[1] * g[5] + g[13];
+        x0 = SDL_min(x0, x);
+        x1 = SDL_max(x1, x);
+        y0 = SDL_min(y0, y);
+        y1 = SDL_max(y1, y);
+        const uint8_t a = in[i].col[3];
+        v[i] = (NvVertex){ { x, y, 0.0f, 1.0f }, { 0.0f, 0.0f }, { a, a, a, a } };
+    }
+    /* A band's quad is at its near end: the scene is behind one more for each band it is farther. */
+    for (uint32_t b = 0; b < bands; b++) {
+        const float z = b + 1 < bands ? (float)band[b + 1].z * g[10] + g[14] : 1.0f;
+        for (int k = 0; k < 4; k++) {
+            mark[b * 4 + (uint32_t)k] = (NvVertex){ { k & 1 ? x1 : x0, k >> 1 ? y1 : y0, z, 1.0f }, { 0.0f, 0.0f }, { 0 } };
+        }
+    }
+    const int32_t *sc = nv.p->views[c->view].scissor;
+    NvState s = { .depth_only = true, .stencil = NV_STENCIL_MORE };
+    s.scissor[0] = SDL_clamp(sc[0] * NV_WIDTH / nv.width, 0, NV_WIDTH - 1);
+    s.scissor[1] = SDL_clamp(sc[1] * NV_HEIGHT / nv.height, 0, NV_HEIGHT - 1);
+    s.scissor[2] = SDL_clamp((sc[2] + 1) * NV_WIDTH / nv.width - 1, 0, NV_WIDTH - 1);
+    s.scissor[3] = SDL_clamp((sc[3] + 1) * NV_HEIGHT / nv.height - 1, 0, NV_HEIGHT - 1);
+    if (bands > 1) {
+        nv_gpu_draw(&s, mark, (bands - 1) * 4, NV_QUADS, (bands - 1) * 6);
+        nv.stats.draws++;
+    }
+    s.depth_only = false;
+    s.blend = s.zalways = true;
+    s.stencil = NV_STENCIL_AT;
+    for (uint32_t b = 0; b < bands; b++) {
+        const float a = band[b].alpha;
+        /* The game's fog comes after the lights: of what one adds the fog keeps a part, and its own colour is not lit. */
+        float keep[3] = { 1.0f, 1.0f, 1.0f }, fog[3] = { 0.0f, 0.0f, 0.0f };
+        if (nv.cmd < nv.fog_end) {
+            const float z = b + 1 < bands ? 0.5f * (float)(band[b].z + band[b + 1].z) : (float)band[b].z;
+            const int at = (int)SDL_min(z / nv.fog_step, (float)(NV_FOG_SIZE - 1));
+            for (int k = 0; k < 3; k++) {
+                keep[k] = nv.fog[1][at][3] ? (float)nv.fog[1][at][k] / 255.0f : 0.0f;
+                fog[k] = (float)nv.fog[0][at][k] / 255.0f;
+            }
+        }
+        const float over = SDL_min(a * all / 128.0f, 255.0f / 128.0f); /* the most of it */
+        s.at = (uint8_t)(bands - 1 - b);
+        if (mode == 0x09) {
+            s.twice = true;
+            s.scale[0] = s.scale[1] = s.scale[2] = a * 255.0f / 256.0f;
+            nv_gpu_draw(&s, v, c->count, NV_ORDER, c->count);
+            nv.stats.draws++;
+            continue;
+        }
+        if (over <= 0.0f) {
+            continue;
+        }
+        if (mode == 0x48) {
+            s.mode = (NwMtlBlend){ NW_BLEND_ADD, NW_BLEND_ONE, NW_BLEND_ONE, false };
+            for (int k = 0; k < 3; k++) {
+                s.scale[k] = keep[k] * (float)(rgb >> (k * 8) & 0xFFu) / 255.0f * a * 255.0f / 128.0f;
+            }
+            nv_gpu_draw(&s, v, c->count, NV_ORDER, c->count);
+            nv.stats.draws++;
+            continue;
+        }
+        /* The frame x (1 + over), past twice what it is in two goes. */
+        const bool twice = over > 1.0f;
+        s.mode = (NwMtlBlend){ NW_BLEND_ADD, NW_BLEND_DST_COLOUR, NW_BLEND_ONE, false };
+        s.scale[0] = s.scale[1] = s.scale[2] = (twice ? sqrtf(1.0f + over) - 1.0f : over) * 255.0f / all;
+        for (int k = 0; k <= twice; k++) {
+            nv_gpu_draw(&s, v, c->count, NV_ORDER, c->count);
+            nv.stats.draws++;
+        }
+        float less = 0.0f;
+        for (int k = 0; k < 3; k++) {
+            s.scale[k] = (keep[k] * (float)(rgb >> (k * 8) & 0xFFu) / 255.0f + fog[k]) * a * 255.0f / 128.0f;
+            less = SDL_max(less, s.scale[k]);
+        }
+        if (less > 0.03f) {
+            s.mode = (NwMtlBlend){ NW_BLEND_REVERSE_SUBTRACT, NW_BLEND_ONE, NW_BLEND_ONE, false };
+            nv_gpu_draw(&s, v, c->count, NV_ORDER, c->count);
+            nv.stats.draws++;
+        }
+    }
+    s.depth_only = true;
+    s.blend = false;
+    s.stencil = NV_STENCIL_CLEAR;
+    nv_gpu_draw(&s, mark, 4, NV_QUADS, 6);
+    nv.stats.draws++;
+}
+
 static void nv_verts(const NwCmd *c)
 {
+    const unsigned zmode = nv_zmode(nv.p, c);
+    if (zmode == 0x09 || zmode == 0x48 || zmode == 0x41) {
+        nv_spot(c);
+        return;
+    }
     NvMaterial m = nv_material(c);
     if (c->alpha) {
         m.gs.alpha = (uint8_t)c->alpha;
@@ -1587,21 +1797,6 @@ static void nv_particles(const NwCmd *c)
 
 /* The game lays its fog over the finished frame, coloured by each pixel's Z through a palette. Every layer turns what is
  * there into there x m + a with m and a the Z's alone, so all of them make one table that the draws themselves apply. */
-static uint32_t nv_zclut(const NwZClut *t, uint32_t z)
-{
-    uint32_t i = z < t->base ? t->far : z - t->base >= 256u << t->shift ? t->near : (z >> t->shift) & 0xFFu;
-    uint32_t c = i == NW_ZCLUT_ZERO ? 0 : t->clut[i == NW_ZCLUT_WRAP ? (z >> t->shift) & 0xFFu : i & 0xFFu];
-    uint32_t a = c >> 24;
-    if (t->spot) {
-        return a >= 128 && ((t->clear_z[0] && z <= t->clear_z[0]) || (t->clear_z[1] && z >= t->clear_z[1])) ? 0 : c;
-    }
-    if (t->clear) {
-        a = a < 128 && z <= t->clear_z[0] ? 128 : a;
-        a = a >= 128 && z >= t->clear_z[1] ? 0 : a;
-    }
-    return (c & 0xFFFFFFu) | a << 24;
-}
-
 static uint32_t nv_hash(uint32_t h, const void *data, size_t size)
 {
     const uint32_t *w = data;
@@ -1614,15 +1809,14 @@ static uint32_t nv_hash(uint32_t h, const void *data, size_t size)
 static void nv_fog(const NwPacket *p)
 {
     static float table[NV_FOG_SIZE][3], keep[NV_FOG_SIZE][3];
-    static uint8_t bytes[2][NV_FOG_SIZE][4];
+    uint8_t(*bytes)[NV_FOG_SIZE][4] = nv.fog;
     bool back = true, coloured = false;
     float zmax = 0.0f;
     nv.fog_end = 0;
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
         back = c->op == NW_CMD_TARGET ? c->target.surf.addr == NW_SURF_BACK : back;
-        if (c->op == NW_CMD_VERTS && c->zclut && back && c->zclut <= p->nzcluts && c->count &&
-            c->first + c->count <= p->nverts) {
+        if (back && nv_zmode(p, c) == 0x44) {
             nv.fog_end = nv.fog_end ? nv.fog_end : i;
             zmax = SDL_max(zmax, p->verts[c->first].pos[2]);
         }
@@ -1639,23 +1833,21 @@ static void nv_fog(const NwPacket *p)
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
         back = c->op == NW_CMD_TARGET ? c->target.surf.addr == NW_SURF_BACK : back;
-        if (c->op == NW_CMD_VERTS && c->zclut && back && c->zclut <= p->nzcluts && c->count &&
-            c->first + c->count <= p->nverts && c->mtl != NW_MTL_NONE) {
+        if (back && nv_zmode(p, c) == 0x44) {
             const NwVuSpriteVertex *v = &p->verts[c->first];
-            const uint32_t mode = c->alpha ? c->alpha & 0xFFu : p->mtls[c->mtl].gs.alpha;
             key = nv_hash(key, &p->zcluts[c->zclut - 1], sizeof(NwZClut));
             key = nv_hash(key, v->col, 4);
             key = nv_hash(key, &v->pos[2], 4);
-            key = nv_hash(key, &mode, 4);
         }
     }
     const float reach = zmax * (float)NV_FOG_SIZE / (float)(NV_FOG_SIZE - 2);
+    nv.fog_step = zmax / (float)(NV_FOG_SIZE - 2);
     if (key == made) {
-        nv_gpu_fog(bytes, reach, was_coloured);
+        nv_gpu_fog((const uint8_t(*)[NV_FOG_SIZE][4])bytes, reach, was_coloured);
         return;
     }
     made = key;
-    float step = zmax / (float)(NV_FOG_SIZE - 2);
+    const float step = nv.fog_step;
     for (int i = 0; i < NV_FOG_SIZE; i++) {
         for (int j = 0; j < 3; j++) {
             table[i][j] = 0.0f;
@@ -1666,16 +1858,11 @@ static void nv_fog(const NwPacket *p)
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
         back = c->op == NW_CMD_TARGET ? c->target.surf.addr == NW_SURF_BACK : back;
-        if (c->op != NW_CMD_VERTS || !c->zclut || !back || c->zclut > p->nzcluts || !c->count ||
-            c->first + c->count > p->nverts || c->mtl == NW_MTL_NONE) {
+        if (!back || nv_zmode(p, c) != 0x44) {
             continue;
         }
         const NwZClut *t = &p->zcluts[c->zclut - 1];
         const NwVuSpriteVertex *v = &p->verts[c->first];
-        const unsigned mode = c->alpha ? c->alpha & 0xFFu : p->mtls[c->mtl].gs.alpha;
-        if (mode != 0x44) {
-            continue; /* 0x54: the soft focus, the frame over itself; 0x41: a lamp's beam, over a part of the screen */
-        }
         for (int k = 0; k < NV_FOG_SIZE - 1; k++) {
             float z = ((float)k + 0.5f) * step;
             if (z > v->pos[2] + step) {
@@ -1699,7 +1886,9 @@ static void nv_fog(const NwPacket *p)
         }
     }
     bool negative = false;
+    nv.hazy = false;
     for (int i = 0; i < NV_FOG_SIZE; i++) {
+        nv.hazy |= table[i][0] + table[i][1] + table[i][2] > 0.1f;
         negative |= keep[i][1] < -0.2f; /* the fogs that only just pass 1 are not worth the slower shader */
     }
     for (int i = 0; i < NV_FOG_SIZE; i++) {
@@ -1715,8 +1904,9 @@ static void nv_fog(const NwPacket *p)
         bytes[1][i][3] = flip ? 0 : 255;
     }
     coloured |= negative;
+    nv.negative = negative;
     was_coloured = coloured;
-    nv_gpu_fog(bytes, reach, coloured);
+    nv_gpu_fog((const uint8_t(*)[NV_FOG_SIZE][4])bytes, reach, coloured);
 }
 
 /* The console's memory answers slowly and nothing fetches ahead of a program that jumps about as this does. */
@@ -1763,6 +1953,7 @@ static void nv_run(const NwPacket *p)
     nv_fog(p);
     nv.back = true;
     nv.shadows = 0;
+    nv.tinted = false;
     nv.gpu_waves = 0;
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
@@ -1793,6 +1984,7 @@ static void nv_run(const NwPacket *p)
             continue;
         }
         if (c->op == NW_CMD_VOLUMES) { /* the mask is as wide as this; its volumes are drawn over the frame */
+            nv_untint();
             nv.shadows = nv.target;
             nv.width = c->volumes.width;
             nv.view = UINT32_MAX;
