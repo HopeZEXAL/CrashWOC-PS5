@@ -7,7 +7,7 @@
 #include <psp2/gxm.h>
 
 /* From NV_VS_NEEDED on the renderer can do without: vs is NULL when they do not compile. */
-enum { NV_VS_MESH, NV_VS_CLIP, NV_VS_NEEDED, NV_VS_LIT = NV_VS_NEEDED, NV_VS_SKIN, NV_VS_PARTICLE, NV_VS_COUNT };
+enum { NV_VS_MESH, NV_VS_CLIP, NV_VS_NEEDED, NV_VS_LIT = NV_VS_NEEDED, NV_VS_SKIN, NV_VS_PARTICLE, NV_VS_WATER, NV_VS_COUNT };
 
 /* A fragment program: textured, the alpha test, and what happens to the colour. */
 enum { NV_FX_NONE, NV_FX_MIX, NV_FX_DIM, NV_FX_MIX_COLOURED, NV_FX_DIM_COLOURED, NV_FX_ALPHA, NV_FX_COUNT };

@@ -4,6 +4,13 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.40
+
+- **Fixed:** walls and whole rooms missing in the mech parts of Droid Void.
+- **Changed:** crystals and gems are stones of their own colour, partly see-through. They were nearly invisible.
+- **Faster:** the water, most of all in Tsunami: the graphics chip moves it now.
+- The log says how long a frame waits for the graphics chip.
+
 ### 0.39
 
 - **Fixed:** the game slowed down for a moment where a new voice line or music began, as in the Warp Room's scenes: it

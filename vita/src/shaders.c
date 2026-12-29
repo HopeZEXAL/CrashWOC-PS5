@@ -96,6 +96,24 @@ static const char nv_vs_particle_body[] =
     "    vUv = u0 + (u1 - u0) * aCorner.y;\n"
     "    float4 col = uTable[i + 2];\n";
 
+/* uWave: by a vertex's third texcoord, how far its texcoords and its height are off. uLight: the texcoords over the screen
+ * (by, from), their most and the wave's share, the colour. */
+static const char nv_vs_water[] =
+    "void main(float4 aPos, float4 aTex,\n"
+    "    uniform float4 uWave[32] : BUFFER[0],\n"
+    "    uniform float4 uLv[4], uniform float4 uLight[3], uniform float4 uMisc, uniform float4 uScale,\n";
+static const char nv_vs_water_body[] =
+    "    float at = aTex.z - floor(aTex.z * (1.0f / 32.0f)) * 32.0f;\n"
+    "    float4 w = uWave[int(at)];\n"
+    "    float4 p = uLv[0] * aPos.x + uLv[1] * (aPos.y + w.w) + uLv[2] * aPos.z + uLv[3];\n"
+    "    float2 uv = w.xy * uLight[1].z;\n"
+    "    if (p.w > 0.01f) {\n"
+    "        p = float4(p.xyz * (1.0f / p.w), 1.0f);\n"
+    "        uv = min(uv + p.xy * uLight[0].xy + uLight[0].zw, uLight[1].xy);\n"
+    "    }\n"
+    "    vUv = uv;\n"
+    "    float4 col = uLight[2];\n";
+
 static const char nv_vs_colour[] = "    float4 col = aCol;\n";
 
 static const char nv_vs_end[] =
@@ -229,9 +247,10 @@ static uint64_t nv_hash(const char *text)
 static void nv_source_of(int index, char *text, size_t size)
 {
     if (index < NV_VS_COUNT) {
-        static const char *const heads[] = { nv_vs_mesh, nv_vs_clip, nv_vs_lit, nv_vs_skin, nv_vs_particle };
+        static const char *const heads[] = { nv_vs_mesh, nv_vs_clip, nv_vs_lit, nv_vs_skin, nv_vs_particle,
+                                             nv_vs_water };
         static const char *const bodies[] = { nv_vs_mesh_body, nv_vs_clip_body, nv_vs_lit_body, nv_vs_skin_body,
-                                              nv_vs_particle_body };
+                                              nv_vs_particle_body, nv_vs_water_body };
         bool lit = index == NV_VS_LIT || index == NV_VS_SKIN;
         SDL_snprintf(text, size, "%s%s%s%s%s%s", lit ? nv_vs_lights : "", heads[index], nv_vs_out, bodies[index],
                      index >= NV_VS_NEEDED ? "" : nv_vs_colour, nv_vs_end);

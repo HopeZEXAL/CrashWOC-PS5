@@ -60,6 +60,8 @@ void nv_gpu_idle(void);
 /* Between frames: keeps the last one as a texture until the next call; 0 when it cannot, or keep is false. */
 unsigned nv_gpu_keep(bool keep);
 
+/* The first waits for the GPU to be done with an earlier frame: that long, in microseconds, since the last call. */
+uint32_t nv_gpu_waited_us(void);
 void nv_gpu_begin(void);
 void nv_gpu_end(void);
 /* The frame's fog by GS depth, 0 to zmax (farther is less); past it the last entry. Before the first fogged draw.
@@ -118,6 +120,17 @@ typedef struct NvParticles {
 /* Whether nv_gpu_draw_particles works. */
 bool nv_gpu_particles(void);
 void nv_gpu_draw_particles(const NvState *s, const float lv[16], const NvParticles *l);
+/* The moving water of a mesh of NwVifVertex: the texcoords from the place on the screen and the wave. */
+typedef struct NvWater {
+    float by[2], from[2], most[2], share, unused;
+    float col[4]; /* 0 to 1 */
+} NvWater;
+
+/* Whether nv_gpu_draw_water works. */
+bool nv_gpu_water(void);
+/* wave: nv_gpu_frame_data's, 32 of four floats: the texcoords' two, none, the height. */
+void nv_gpu_draw_water(const NvState *s, const NvWater *l, const float lv[16], unsigned wave, unsigned verts, unsigned idx,
+                       uint32_t nidx);
 /* NV_ORDER: triangles in the vertices' order; NV_QUADS: four corners each, 0 1 2 1 3 2. */
 #define NV_ORDER 0u
 #define NV_QUADS 1u

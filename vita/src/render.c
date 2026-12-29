@@ -27,6 +27,7 @@ static struct {
     bool back;         /* the draws go to the back buffer; the other targets are not made yet */
     int target, shadows; /* the target's address, and that of the volume shadows' mask: the frame's stencil here */
     const NwWaves *waves;
+    unsigned gpu_waves; /* the GPU's copy, 0 none yet */
     float (*joints)[16];
     uint32_t jointcap;
     uint32_t fog_end; /* the draws before this command are under the frame's fog */
@@ -733,6 +734,101 @@ static void nv_shiny(const NwCmd *c, const NvLit *l, NvVertex *v, const NwVifMes
     }
 }
 
+#define NV_GEM_ALPHA 74 /* of 128 */
+
+/* A crystal's or a gem's stone. The PS2 bends the frame behind it, without which it is hardly there: a stone of its own
+ * colour, partly seen through, whose sides catch a light as it turns. */
+static bool nv_gem(const NwCmd *c, NvLit *l, const NwGpuMesh *mesh, unsigned ibo, uint32_t nidx)
+{
+    const NwGemInfo *gem = &nv.p->mtls[c->mtl].gem;
+    float tint[3] = { 0.80f, 0.92f, 1.0f };
+    if (gem->kind == NW_GEM_CRYSTAL) {
+        tint[0] = 0.86f;
+        tint[1] = 0.28f;
+        tint[2] = 1.0f;
+    } else if (gem->kind == NW_GEM_COLOUR) {
+        const float most = SDL_max(SDL_max(gem->tint[0], gem->tint[1]), SDL_max(gem->tint[2], 0.01f));
+        for (int k = 0; k < 3; k++) {
+            tint[k] = gem->tint[k] / most;
+        }
+    }
+    const uint32_t n = mesh->mesh.nverts;
+    NvVertex *v = nv_gpu_verts(n);
+    if (!v) {
+        return false;
+    }
+    const nv4 r0 = nv_load(l->o.lv), r1 = nv_load(l->o.lv + 4), r2 = nv_load(l->o.lv + 8), r3 = nv_load(l->o.lv + 12);
+    const float *m = c->local;
+    /* The light, in the object's space; the object's size goes out of it below. */
+    static const float from[3] = { 0.42f, 0.80f, -0.42f };
+    float light[3], size = 0.0f;
+    for (int k = 0; k < 3; k++) {
+        light[k] = m[k * 4] * from[0] + m[k * 4 + 1] * from[1] + m[k * 4 + 2] * from[2];
+        size += light[k] * light[k];
+    }
+    size = size > 0.0f ? 1.0f / SDL_sqrtf(size) : 0.0f;
+    const NwVifVertex *in = mesh->mesh.verts;
+    for (uint32_t i = 0; i < n; i++, in++) {
+        nv_put(v[i].pos, r0 * in->pos[0] + r1 * in->pos[1] + r2 * in->pos[2] + r3);
+        v[i].uv[0] = v[i].uv[1] = 0.0f;
+        const float d = (in->pos[3] * light[0] + (float)in->tex[2] * light[1] / 4096.0f +
+                         (float)in->tex[3] * light[2] / 4096.0f) * size;
+        const float lit = 0.42f + 0.29f * (d + 1.0f), glint = d > 0.7f ? (d - 0.7f) * 2.4f : 0.0f;
+        for (int k = 0; k < 3; k++) {
+            v[i].col[k] = nv_byte(255.0f * (tint[k] * lit + glint));
+        }
+        v[i].col[3] = NV_GEM_ALPHA;
+    }
+    NvMaterial stone = *l->m;
+    stone.surf = NULL;
+    stone.tex = NULL;
+    stone.gpu = stone.own = 0;
+    stone.gs.abe = 1;
+    stone.gs.alpha = 0x44;
+    stone.gs.ate = 0;
+    nv_draw_made(c, &stone, nv_one_alpha(NV_GEM_ALPHA), v, n, ibo, nidx);
+    return true;
+}
+
+/* nv_shiny's water, on the GPU. */
+static bool nv_water(const NwCmd *c, const NvLit *l, const NwGpuMesh *mesh, unsigned ibo, uint32_t nidx)
+{
+    static const float still[32][4];
+    if (!nv.gpu_waves) {
+        nv.gpu_waves = nv_gpu_frame_data(nv.waves ? nv.waves->wave : still, sizeof(still));
+        if (!nv.gpu_waves) {
+            return false;
+        }
+    }
+    const NvMaterial *m = l->m;
+    NvVertex one = { .col = { nv_byte(m->diffuse[0]), nv_byte(m->diffuse[1]), nv_byte(m->diffuse[2]), nv_byte(m->diffuse[3]) } };
+    NvWater w = { { 0 } };
+    if (m->surf) { /* no texture */
+        nv_tint(m, &one, 1);
+    } else {
+        const NwView *view = &nv.p->views[c->view];
+        const float half[2] = { 8.0f * (float)nv.width, 8.0f * (float)nv.height };
+        for (int k = 0; k < 2; k++) {
+            const float scale = m->vu[4 + k], size = m->vu[6 + k];
+            w.by[k] = k ? -half[k] * scale : half[k] * scale;
+            w.from[k] = (half[k] + (float)view->xyoffset[k] + size * 8.0f - 32768.0f) * scale;
+            w.most[k] = (size - 1.0f) * scale * 16.0f;
+        }
+        w.share = m->vu[2];
+    }
+    for (int k = 0; k < 4; k++) {
+        w.col[k] = (float)one.col[k] / 255.0f;
+    }
+    NvState s[2];
+    const uint32_t passes = nv_states(c, m, nv_one_alpha(nv_byte(m->diffuse[3])), s);
+    for (uint32_t k = 0; k < passes; k++) {
+        nv_gpu_draw_water(&s[k], &w, l->o.lv, nv.gpu_waves, mesh->vbo, ibo, nidx);
+        nv.stats.draws++;
+        nv.stats.tris += nidx / 3;
+    }
+    return true;
+}
+
 static void nv_mesh(const NwCmd *c)
 {
     const NwGpuMesh *mesh = c->mesh;
@@ -785,6 +881,13 @@ static void nv_mesh(const NwCmd *c)
             nv.stats.draws++;
             nv.stats.tris += nidx / 3;
         }
+        return;
+    }
+    if (program == NW_VU_TRIGLASS && m.surf && c->mtl != NW_MTL_NONE && nv.p->mtls[c->mtl].gem.role == NW_GEM_BODY &&
+        nv_gem(c, &l, mesh, ibo, nidx)) {
+        return;
+    }
+    if (program == NW_VU_WATER && nv_gpu_water() && nv_water(c, &l, mesh, ibo, nidx)) {
         return;
     }
     NvVertex *v = nv_gpu_verts(mesh->mesh.nverts);
@@ -1660,6 +1763,7 @@ static void nv_run(const NwPacket *p)
     nv_fog(p);
     nv.back = true;
     nv.shadows = 0;
+    nv.gpu_waves = 0;
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
         nv_ahead(p, i);
@@ -1685,6 +1789,7 @@ static void nv_run(const NwPacket *p)
         }
         if (c->op == NW_CMD_WAVES) {
             nv.waves = c->first < p->nwaves ? &p->waves[c->first] : NULL;
+            nv.gpu_waves = 0;
             continue;
         }
         if (c->op == NW_CMD_VOLUMES) { /* the mask is as wide as this; its volumes are drawn over the frame */
@@ -1769,6 +1874,7 @@ bool nv_render_frame(void)
     nv_run(p);
     nv_overlay_draw();
     nv.stats.cpu_us = (uint32_t)((SDL_GetTicksNS() - start) / 1000);
+    nv.stats.gpu_us = nv_gpu_waited_us();
     nv_gpu_end();
     return true;
 }

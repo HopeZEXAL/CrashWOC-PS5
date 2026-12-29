@@ -406,7 +406,7 @@ static void nw_vt_measure(bool drawn)
     static unsigned steps;
     static unsigned frames, seconds;
     static uint32_t cpu, wait, slowest;
-    static uint64_t parts[NV_TIMES];
+    static uint64_t parts[NV_TIMES], gpu;
     static unsigned drawn_since;
     static uint32_t draws, tris;
     uint64_t now = SDL_GetTicksNS();
@@ -419,6 +419,7 @@ static void nw_vt_measure(bool drawn)
         for (int i = 0; i < NV_TIMES; i++) {
             parts[i] += s.ns[i];
         }
+        gpu += s.gpu_us;
         slowest = SDL_max(slowest, s.cpu_us);
         draws = s.draws;
         tris = s.tris;
@@ -438,9 +439,10 @@ static void nw_vt_measure(bool drawn)
                     (double)(e - edges) / secs, (int)(mem.uordblks >> 20), nw_nusound_thread_us(NULL) / 1000);
         if (drawn_since) {
             const double each = 1e6 * drawn_since;
-            nw_log_info(NW_LOG_GFX, "  of a frame's drawing: meshes %.1f ms, characters %.1f, particles %.1f, loose triangles %.1f",
+            nw_log_info(NW_LOG_GFX, "  of a frame's drawing: meshes %.1f ms, characters %.1f, particles %.1f, loose triangles %.1f, waiting for the GPU %.1f",
                         (double)parts[NV_TIME_MESHES] / each, (double)parts[NV_TIME_SKINS] / each,
-                        (double)parts[NV_TIME_PARTICLES] / each, (double)parts[NV_TIME_VERTS] / each);
+                        (double)parts[NV_TIME_PARTICLES] / each, (double)parts[NV_TIME_VERTS] / each,
+                        (double)gpu / 1000.0 / drawn_since);
         }
         int busy = 0, steps = 0, scene = 0;
         const int games = nw_ps2video_busy(&busy, &steps, &scene);
@@ -450,6 +452,7 @@ static void nw_vt_measure(bool drawn)
                         nw_nusound_waited_us() / 1000.0 / games);
         }
         slowest = drawn_since = 0;
+        gpu = 0;
         SDL_zeroa(parts);
     }
     since = now;

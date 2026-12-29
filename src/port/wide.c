@@ -239,6 +239,9 @@ void nw_wide_hud(struct numtx_s *m)
 
 static bool nw_wide_hidden;
 
+/* Its mech stretches have rooms hidden that are in plain view. */
+#define NW_WIDE_DROID_VOID 0x14
+
 void nw_wide_keep_hidden(bool on)
 {
     nw_wide_hidden = on;
@@ -247,7 +250,7 @@ void nw_wide_keep_hidden(bool on)
 /* Whether a hidden instance is drawn: with nw_wide_keep_hidden, when its sphere crosses a side of retail's 4:3 view. */
 int nw_wide_pvs(const struct nugscn_s *scene, const struct nuinstance_s *inst)
 {
-    if (!nw_wide_hidden) {
+    if (!nw_wide_hidden || Level == NW_WIDE_DROID_VOID) {
         return 1;
     }
     const struct numtx_s *m = inst->anim ? &inst->anim->mtx : &inst->mtx, *cam = &global_camera.mtx;
