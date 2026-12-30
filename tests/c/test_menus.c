@@ -96,7 +96,7 @@ static NwMenuIn menu_in(void)
         words.levels[i] = "PAS DE FUMEE SANS BANDICOOT";
     }
     view_of(&view, true);
-    return (NwMenuIn){ .desktop = "WINDOWS", .version = "NUWORLD V10.10.10 TEST 1234567-DIRTY",
+    return (NwMenuIn){ .can_restart = true, .desktop = "WINDOWS", .version = "NUWORLD V10.10.10 TEST 1234567-DIRTY",
                        .width = 1280.0f, .progress = &progress, .view = &view, .game = &words,
                        .measure = letters };
 }
@@ -279,9 +279,9 @@ typedef struct Place {
 } Place;
 
 static const Place places[] = {
-    { "level", false, false, "WINDOWS", 0, 5 },       { "boss", false, false, "MACOS", 21, 5 },
-    { "bonus level", false, false, "LINUX", 27, 5 },  { "trial", false, true, "WINDOWS", 11, 6 },
-    { "warp room", true, false, "WINDOWS", 37, 5 },   { "level, no desktop", false, false, NULL, 0, 4 },
+    { "level", false, false, "WINDOWS", 0, 6 },       { "boss", false, false, "MACOS", 21, 6 },
+    { "bonus level", false, false, "LINUX", 27, 6 },  { "trial", false, true, "WINDOWS", 11, 6 },
+    { "warp room", true, false, "WINDOWS", 37, 5 },   { "level, no desktop", false, false, NULL, 0, 5 },
     { "trial, no desktop", false, true, NULL, 0, 5 }, { "warp room, no desktop", true, false, NULL, 37, 4 },
 };
 

@@ -4,6 +4,13 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.46
+
+- **New:** Restart Level in the pause menu starts the level again from the beginning, with a yes or no first. Crates and
+  gems start over; fruit and lives stay as they are. It is not there in the Warp Room, and time trials keep their own.
+- **New:** once your best time beats platinum, the time to beat at the top of a time trial is your own record, in green with
+  your name. If you miss it, platinum's, gold's and sapphire's follow as before. Relic Time to Beat turns it off too.
+
 ### 0.45
 
 - **New:** Options > Gameplay > Auto-Collect Fruit: the wumpa fruit of a broken crate comes straight to you, where most of it

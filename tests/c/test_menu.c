@@ -45,7 +45,7 @@ extern s32 Hub, last_hub, jonframe1;
 extern u8 hublevelopen[6][6];
 extern u16 plr_items, new_lev_flags;
 extern struct panelcount_s plr_lives;
-extern s32 GameMode, LivesLost, Bonus, Death, GemPath, qseed, sapphire_relics, gold_relics, platinum_relics;
+extern s32 GameMode, LivesLost, LostLife, Bonus, Death, GemPath, qseed, sapphire_relics, gold_relics, platinum_relics;
 extern int nw_hz, no_default_font, PS2_REZ_W, PS2_REZ_H, PS2_VCNTR_X, PS2_VCNTR_Y;
 extern struct numtx_s numtx_identity;
 extern struct numtl_s *pause_src_mtl;
@@ -557,6 +557,7 @@ static void native_actions(void)
     tap(DOWN);
     tap(DOWN);
     tap(DOWN);
+    tap(DOWN);
     tap(CROSS);
     tap(CROSS);
     CHECK(new_level == -1);
@@ -591,6 +592,27 @@ static void native_actions(void)
         tap(CROSS);
         CHECK(!quit_event());
     }
+
+    /* Restart Level: the question starts on no, and only yes starts the level again, with its items and lives lost gone. */
+    play(14);
+    LivesLost = 4;
+    LostLife = 1;
+    Bonus = 2;
+    Death = 1;
+    GemPath = 1;
+    plr_items = 7;
+    pause();
+    tap(DOWN);
+    tap(DOWN);
+    tap(CROSS);
+    tap(CROSS);
+    CHECK(new_mode == -1 && plr_items == 7 && LivesLost == 4);
+    tap(CROSS);
+    tap(DOWN);
+    tap(CROSS);
+    CHECK(new_mode == GameMode && new_level == -1 && plr_items == 0 && LivesLost == 0 && LostLife == 0);
+    CHECK(Bonus == 0 && Death == 0 && GemPath == 0);
+    new_mode = -1;
 
     play(14);
     TimeTrial = 1;
@@ -983,6 +1005,9 @@ static void play_a_level(const char *root)
         pause();
         tap(DOWN);
         tap(DOWN);
+        if (k != 1) {
+            tap(DOWN); /* past Restart Level */
+        }
         tap(CROSS);
         tap(k == 1 ? DOWN : LEFT);
         tick(CROSS);
