@@ -367,7 +367,7 @@ void nw_menu_to_desktop(void)
 }
 
 #ifndef NW_PS5_VERSION
-#define NW_PS5_VERSION "1.3"
+#define NW_PS5_VERSION "0.18"
 #endif
 
 const char *nw_menu_version(void)
