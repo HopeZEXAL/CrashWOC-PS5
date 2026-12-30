@@ -4,6 +4,10 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+## 0.43 (2026-12-29)
+
+The test builds 0.32 to 0.43. The campaign has been played to the end.
+
 ### 0.43
 
 - **New:** in time trials, a second smaller timer over the clock counts down how long it is still frozen, all the time

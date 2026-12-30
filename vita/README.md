@@ -1,8 +1,8 @@
 # CrashWOC-Vita
 
 *Crash Bandicoot: The Wrath of Cortex* (PS2) as a native PS Vita title: [CrashWOC-PS5](../README.md) and
-[CrashWOC: NuWorld](https://github.com/denzi-gh/crashwoc-nuworld), with a renderer of its own for the Vita's GPU. An early
-build: the whole game has not been played through yet, so expect rough edges.
+[CrashWOC: NuWorld](https://github.com/denzi-gh/crashwoc-nuworld), with a renderer of its own for the Vita's GPU. The
+campaign has been played to the end on it; not everything on the way to 106% has, so expect a few rough edges.
 
 > **Made with AI.** Nearly all of the Vita code was written by Claude (Anthropic's AI model).
 > [HopeZEXAL](https://github.com/HopeZEXAL) directed it and tested it on a real Vita.
@@ -39,7 +39,7 @@ Install the new `.vpk` over the old one. Saves, settings and the imported game s
 
 ## Not there yet
 
-- Water and glass are tinted but do not bend what is behind them; heat haze, the soft focus and the submarine's lamp beam
+- Water and glass are tinted but do not bend what is behind them; heat haze and the soft focus are missing
 - Changing the buttons in the options menu, and NuWorld's L3 + R3 menu
 
 ## Building
