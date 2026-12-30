@@ -14,7 +14,8 @@ Mesa driver. An early build: expect rough edges.
 
 You need a Switch that runs homebrew (Atmosphère).
 
-1. On your SD card, make the folder `/switch/crashwoc-nuworld/` and put `CrashWOC-Switch.nro` into it.
+1. On your SD card, make the folder `/switch/crashwoc-nuworld/`, put the downloaded `.nro` into it and name it
+   `CrashWOC-Switch.nro`, without the version.
 2. Make a folder `import` inside it and put your disc image (`.iso`, or `.bin` with its `.cue`) there.
 3. Open the homebrew menu by holding R while starting an installed game, and start **Crash Bandicoot: The Wrath of Cortex**.
    Do not open it from the album: programs started there get too little memory.
@@ -22,7 +23,7 @@ You need a Switch that runs homebrew (Atmosphère).
 The first start asks for the disc image, checks it and copies the game (about 450 MB). After that the game starts right away
 and the image can be deleted. Saves, settings and the log are in `/switch/crashwoc-nuworld/`.
 
-To update, copy the new `CrashWOC-Switch.nro` over the old one. Your saves, settings and imported disc stay.
+To update, name the new `.nro` `CrashWOC-Switch.nro` too and copy it over the old one. Your saves, settings and imported disc stay.
 
 ### An icon on the HOME menu
 
@@ -64,7 +65,7 @@ devkitA64, libnx, switch-tools, switch-mesa and clang, then:
     ninja -C build-switch
     switch/tools/package.sh build-switch dist
 
-`package.sh` writes the release zip. With `NSP=1` it adds `switch/packer`, an unfinished tool that seals the game as an
+`package.sh` writes the release's `CrashWOC-Switch-<version>.nro`. With `NSP=1` it adds `switch/packer`, an unfinished tool that seals the game as an
 `.nsp` with your own console's keys.
 
 `switch/tools/symbolize.sh build-switch/CrashWOC-Switch.elf crash.log` names a crash report's addresses.
