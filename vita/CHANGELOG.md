@@ -4,6 +4,11 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.45
+
+- **New:** Options > Gameplay > Auto-Collect Fruit: the wumpa fruit of a broken crate comes straight to you, where most of it
+  drops to the ground in the original. Off to start with.
+
 ## 0.44 (2026-12-29)
 
 In place of 0.43, which was up for less than an hour; it has all of 0.43's changes.

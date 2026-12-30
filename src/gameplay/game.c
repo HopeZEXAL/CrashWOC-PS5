@@ -6,6 +6,7 @@
 #include "gameplay/bosscut.h"
 #include "gameplay/bosspics.h"
 #include "gameplay/fixes.h"
+#include "gameplay/gameplay.h"
 #include "gameplay/gems.h"
 #include "gameplay/holiday.h"
 #include "gameplay/hubgem.h"
@@ -24,6 +25,8 @@
 /* Declared by no header. */
 extern s32 new_level;
 extern u16 new_lev_flags;
+extern s32 TimeTrial;
+void AddScreenWumpa(f32 x, f32 y, f32 z, s32 n);
 
 void NewGame(void)
 {
@@ -92,6 +95,18 @@ u16 SeekRot(u16 a, u16 b, s32 shift)
 {
     u16 hdg;
     return nw_jeep_steer(a, b, shift, &hdg) ? hdg : SeekRot__retail(a, b, shift);
+}
+
+/* A crate's fruit that drops to the ground: only of a crate with none on it, and not in the vehicles, retail's others go to
+ * the count at once. */
+void AddTempWumpa(struct cratecube_s *crate, s32 n, f32 x, f32 y, f32 z)
+{
+    if (!nw_profile.crate_fruit || TimeTrial) {
+        AddTempWumpa__retail(crate, n, x, y, z);
+        return;
+    }
+    NW_DEVIATION(crate_fruit);
+    AddScreenWumpa(x, y, z, n);
 }
 
 s32 HitWumpa(struct obj_s *obj, s32 destroy)

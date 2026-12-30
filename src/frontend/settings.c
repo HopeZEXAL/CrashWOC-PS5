@@ -351,6 +351,8 @@ static const NwSettingKey nw_settings_keys[] = {
       .help = "true: over a time trial's clock, how long the time crates still hold it" },
     { .table = "game", .name = "relic_target", .kind = NW_SETTING_BOOL, NW_FIELD(relic_target),
       .help = "true: over a time trial's clock, the best relic still to be had and its time" },
+    { .table = "game", .name = "crate_fruit", .kind = NW_SETTING_BOOL, NW_FIELD(crate_fruit),
+      .help = "true: the wumpa fruit of a broken crate is collected at once, false: most of it drops to the ground" },
     { .table = "game", .name = "camera_stability", .kind = NW_SETTING_INT, NW_FIELD(camera_stability), .lo = 0,
       .hi = 100, .help = "0-100, share of Crash's jump the camera ignores; 0: PS2, 100: holds height until landing" },
     { .table = "game", .name = "hub_gem", .kind = NW_SETTING_BOOL, NW_FIELD(hub_gem), .hidden = true },
