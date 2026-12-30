@@ -4,7 +4,9 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
-### 0.44
+## 0.44 (2026-12-29)
+
+In place of 0.43, which was up for less than an hour; it has all of 0.43's changes.
 
 - **New:** time trials show the time to beat at the top of the screen: platinum's, then gold's, then sapphire's as each is
   missed. It blinks for the last 3 seconds of a relic. Options > Time Trials > Relic Time to Beat turns it off.
