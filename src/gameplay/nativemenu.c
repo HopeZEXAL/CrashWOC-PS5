@@ -29,7 +29,7 @@ extern char *tRESUME[6], *tOPTIONS[6], *tWARPROOM[6], *tQUIT[6], *tRESTARTTRIAL[
 extern char *tCRYSTALS[6], *tGEMS[6], *tRELICS[6];
 extern char *tON[6], *tOFF[6], *tSURROUND[6], *tLANGUAGE[6], *LanguageName[6];
 extern u8 temp_surround, temp_music_volume;
-extern s32 Level, TimeTrial, GameMode, Paused, pause_dir, PLAYERCOUNT, LivesLost;
+extern s32 Level, TimeTrial, GameMode, Paused, pause_dir, PLAYERCOUNT, LivesLost, LostLife;
 extern s32 new_mode, new_level, fadeval, editor_active, cutmovie, stick_bits, stick_bits_db, last_hub, boss_dead;
 extern s32 Hub, Demo;
 extern u16 new_lev_flags;
@@ -39,6 +39,7 @@ extern f32 tumble_time, tumble_duration;
 void GameSfx(s32 sfx, struct nuvec_s *pos);
 void PauseGame(void);
 void ResetCheckpoint(s32 iRAIL, s32 iALONG, f32 fALONG, struct nuvec_s *pos);
+void ResetItems(void);
 void GameAudioUpdate__retail(void);
 s32 HubFromLevel(s32 level);
 
@@ -127,6 +128,7 @@ static NwMenuIn nw_native_in(void)
         .language = nw_native.language,
         .in_hub = Level == NW_LEVEL_HUB,
         .time_trial = TimeTrial != 0,
+        .can_restart = (LDATA->flags & 1) && GameMode == 0 && cutmovie == -1,
         .counted = nw_native_counted(),
         .awards = Level == NW_LEVEL_HUB && new_lev_flags != 0,
         .desktop = nw_menu_desktop(),
@@ -248,6 +250,10 @@ static void nw_native_act(struct cursor_s *cursor, const NwMenuOut *out)
         new_level = out->value;
         Hub = HubFromLevel(new_level);
         break;
+    case NW_ACT_RESTART_LEVEL: /* as retail's debug menu does */
+        LostLife = 0;
+        ResetItems();
+        /* fallthrough */
     case NW_ACT_RESTART:
         new_mode = GameMode;
         ResetCheckpoint(-1, -1, 0.0f, NULL);

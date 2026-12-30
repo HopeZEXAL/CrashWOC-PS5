@@ -7,6 +7,7 @@ typedef enum NwPauseWhen {
     NW_PAUSE_ALWAYS,
     NW_PAUSE_IN_TRIAL,
     NW_PAUSE_IN_LEVEL,
+    NW_PAUSE_CAN_RESTART,
     NW_PAUSE_IN_HUB,
     NW_PAUSE_TO_DESKTOP,
 } NwPauseWhen;

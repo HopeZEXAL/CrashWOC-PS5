@@ -29,7 +29,7 @@ typedef enum NwMenuKey {
 
 typedef enum NwMenuSound { NW_SOUND_NONE, NW_SOUND_MOVE, NW_SOUND_OK, NW_SOUND_BACK } NwMenuSound;
 
-#define NW_MENU_ACTS(X) X(NONE) X(RESUME) X(WARP_ROOM) X(TITLE) X(DESKTOP) X(RESTART) X(SET) X(PLAY)
+#define NW_MENU_ACTS(X) X(NONE) X(RESUME) X(WARP_ROOM) X(TITLE) X(DESKTOP) X(RESTART) X(RESTART_LEVEL) X(SET) X(PLAY)
 
 #define NW_MENU_ACT(id) NW_ACT_##id,
 typedef enum NwMenuAct { NW_MENU_ACTS(NW_MENU_ACT) NW_ACT_COUNT } NwMenuAct;
@@ -45,7 +45,7 @@ typedef struct NwGameWords {
 
 typedef struct NwMenuIn {
     int language;
-    bool in_hub, time_trial;
+    bool in_hub, time_trial, can_restart;
     bool counted, awards;
     const char *desktop, *version;
     uint32_t tick;
