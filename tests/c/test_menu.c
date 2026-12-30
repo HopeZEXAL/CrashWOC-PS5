@@ -728,6 +728,8 @@ static void update_from_title(void)
         CHECK(!nw_update_asked());
     }
     nw_update_show(&(NwUpdateState){ .notice = NW_UPDATE_QUIET });
+}
+
 extern s32 force_menu;
 
 /* The title's CONTINUE: the autosave written last, loaded in the warp room. */

@@ -71,7 +71,8 @@ again: your data is not touched.
 The DualSense works as the PS2 pad. Clicking the touchpad is **SELECT**.
 
 **OPTIONS** pauses the game. The pause menu has **Options** (video, audio, controls with button remapping,
-gameplay, extras, time trials and system), a **level select** and your progress.
+gameplay with every N. Hanced move by itself, extras with cheats, time trials and system), a **level select** and
+your progress. The title screen has **CONTINUE**, which loads the autosave you played last.
 
 **L3 + R3** (both sticks pressed in) opens the debug menu at any time, with N. Hanced Movement, saves and help:
 
@@ -91,6 +92,9 @@ Settings save by themselves a second after you change them.
 
 - The logos and intro are skipped: the game starts at the PS2 title screen
 - NuWorld's pause menu, with Options, button remapping, a level select and a progress card
+- CONTINUE on the title screen: the autosave played last
+- Time trials show, above the clock, how long the time crates still freeze it, and the best relic still to be had
+  with its time
 - Full-screen 16:9 picture, 400 % draw distance, lighter fog, no distance blur or heat haze, enhanced gems and
   relics, frame interpolation (NuWorld's video defaults)
 - Fixes for PS2 bugs (a body slam that starts on the ground, missed exit portals while sliding, invisible spots in

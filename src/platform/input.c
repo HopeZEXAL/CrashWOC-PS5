@@ -584,7 +584,12 @@ void nw_input_poll(bool keyboard, bool covered)
     }
     nw_touch_cover(covered || (nw_input_naming && nw_input_screen_keys));
     nw_input_keyboard_on = keyboard;
+#ifdef __PROSPERO__
+    /* the debug menu has the pad while it is up on the PS5 */
     const bool idle = nw_input_listening || nw_input_silence() || nw_debug_wants_pad();
+#else
+    const bool idle = nw_input_listening || nw_input_silence();
+#endif
     if (nw_input_pad && !idle) {
         nw_input_gamepad(nw_input_pad, &nw_input_controls, &in);
         if (in.buttons || in.l2 || in.r2 || nw_input_stick_used(in.lx) || nw_input_stick_used(in.ly) ||
