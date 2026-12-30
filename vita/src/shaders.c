@@ -163,6 +163,34 @@ static const char nv_fs[] =
     "    return c;\n"
     "}\n";
 
+/* nv_gpu_dark's. uSpot: its at; uLight: its light. */
+static const char nv_fs_dark[] =
+    "half4 main(float2 vUv : TEXCOORD0, half4 vCol : TEXCOORD1, float3 vFog : TEXCOORD2, float4 vAt : WPOS,\n"
+    "    uniform sampler2D uFog, uniform float4 uSpot, uniform float4 uLight\n"
+    "#if TEX\n"
+    "    , uniform sampler2D uTex\n"
+    "#endif\n"
+    "#if TEST\n"
+    "    , uniform half uRef\n"
+    "#endif\n"
+    "    )\n"
+    "{\n"
+    "    half4 c = vCol;\n"
+    "#if TEX\n"
+    "    c *= half4(tex2D(uTex, vUv));\n"
+    "#endif\n"
+    "#if TEST == 1\n"
+    "    if (c.a < uRef) discard;\n"
+    "#elif TEST == 2\n"
+    "    if (c.a >= uRef) discard;\n"
+    "#endif\n"
+    "    half deep = half(tex2Dproj(uFog, vFog).a);\n"
+    "    half r = half(min(length((vAt.xy - uSpot.xy) * uSpot.zw), 1.0f));\n"
+    "    half k = min(deep * (half(uLight.x) + half(uLight.y) * r), 1.9921875h);\n"
+    "    c.rgb = min(c.rgb, half3(1.0h, 1.0h, 1.0h)) * k;\n"
+    "    return c;\n"
+    "}\n";
+
 static SceShaccCgSourceFile nv_source = { "main.cg", NULL, 0 };
 
 static SceShaccCgSourceFile *nv_open(const char *name, const SceShaccCgSourceLocation *from,
@@ -258,6 +286,10 @@ static void nv_source_of(int index, char *text, size_t size)
     }
     index -= NV_VS_COUNT;
     int fx = index % NV_FX_COUNT, test = index / NV_FX_COUNT % 3, tex = index / NV_FX_COUNT / 3;
+    if (fx == NV_FX_DARK) {
+        SDL_snprintf(text, size, "#define TEX %d\n#define TEST %d\n%s", tex, test, nv_fs_dark);
+        return;
+    }
     int fog = fx == NV_FX_MIX || fx == NV_FX_MIX_COLOURED ? 1 : fx == NV_FX_DIM || fx == NV_FX_DIM_COLOURED ? 2 : 0;
     SDL_snprintf(text, size,
                  "#define TEX %d\n#define TEST %d\n#define FOG %d\n#define COLOURED %d\n#define ASCOLOUR %d\n%s", tex, test,
@@ -293,8 +325,9 @@ bool nv_shaders_load(NvShaders *out, const char *dir, void (*progress)(int done,
             uint64_t start = SDL_GetTicks();
             program = nv_compile(text, i < NV_VS_COUNT ? SCE_SHACCCG_PROFILE_VP : SCE_SHACCCG_PROFILE_FP, &bytes, error,
                                  size);
-            if (!program && i >= NV_VS_NEEDED && i < NV_VS_COUNT) {
-                nw_log_warn(NW_LOG_GFX, "vertex program %d is left out: %s", i, error);
+            if (!program && ((i >= NV_VS_NEEDED && i < NV_VS_COUNT) ||
+                             (i >= NV_VS_COUNT && (i - NV_VS_COUNT) % NV_FX_COUNT == NV_FX_DARK))) {
+                nw_log_warn(NW_LOG_GFX, "program %d is left out: %s", i, error);
                 continue;
             }
             if (!program) {

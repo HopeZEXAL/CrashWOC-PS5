@@ -4,11 +4,17 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.42
+
+- **Fixed:** the bug's light in Knight Time had steps and blocks, most of all on the stairs. It fades smoothly now, and what
+  is out of its reach is black. The same goes for Crate Balls of Fire and Droid Void's dark path.
+- The submarine's lamp and the space station's lights fade in finer steps.
+
 ### 0.41
 
 Every level against the PC version, spot by spot.
 
-- **Fixed:** the lights that move with the game were missing. Bug Lite is dark away from the fireflies, the submarine's lamp
+- **Fixed:** the lights that move with the game were missing. Knight Time is dark away from the bug, the submarine's lamp
   lights the sea floor, and the coloured lights go over the walls of the space station.
 - **Fixed:** walls, bridges and pillars close by that could be missing in some levels.
 - **Fixed:** the Atlasphere's glass and rings, which were black in some levels and washed out in others.

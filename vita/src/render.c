@@ -31,6 +31,7 @@ static struct {
     float (*joints)[16];
     uint32_t jointcap;
     uint32_t fog_end; /* the draws before this command are under the frame's fog */
+    bool dark;      /* the fog is nv_dark's */
     bool hazy;      /* the fog has a colour that shows */
     bool negative;  /* the fog has a part that turns the frame into its negative: the X-rays */
     float fog_step; /* of GS depth, from one of fog's to the next */
@@ -1453,7 +1454,7 @@ static void nv_spot(const NwCmd *c)
         rgb = (e >> 24) > (rgb >> 24) ? e : rgb;
         cells++;
     }
-    const float most = swing / (float)(mode == 0x09 ? NV_SPOT_BANDS - 2 : 8) + 1e-4f;
+    const float most = swing / (float)(mode == 0x09 ? NV_SPOT_BANDS - 2 : mode == 0x41 ? 16 : 12) + 1e-4f;
     for (uint32_t k = 0; k < cells;) {
         float sum = 0.0f;
         uint32_t n = 0;
@@ -1569,6 +1570,9 @@ static void nv_spot(const NwCmd *c)
 static void nv_verts(const NwCmd *c)
 {
     const unsigned zmode = nv_zmode(nv.p, c);
+    if (zmode == 0x09 && nv.dark) {
+        return; /* in the draws already */
+    }
     if (zmode == 0x09 || zmode == 0x48 || zmode == 0x41) {
         nv_spot(c);
         return;
@@ -1795,6 +1799,47 @@ static void nv_particles(const NwCmd *c)
     nv_draw(c, &m, nv_alpha_any, v, n * 4, NV_QUADS, n * 6);
 }
 
+/* The bug's light in Knight Time and the mech's in Crate Balls of Fire: the game takes the finished frame x what a palette gives for each
+ * pixel's Z x a cone around the light, twice over at most. Neither has a fog, so the draws do it in place of one, which is
+ * smooth where nv_spot has steps. */
+static void nv_dark(const NwPacket *p, uint32_t i)
+{
+    const NwCmd *c = &p->cmds[i];
+    const NwZClut *t = &p->zcluts[c->zclut - 1];
+    const NwVuSpriteVertex *v = &p->verts[c->first]; /* a fan of 64: middle, rim, rim */
+    static uint8_t bytes[2][NV_FOG_SIZE][4];
+    if (c->count != 64 * 3) {
+        return;
+    }
+    /* All of the palette, and past it the last entry. */
+    const float zmax = (float)SDL_min(((t->base >> t->shift) + 257) << t->shift, 0x7FFFFFu);
+    const float step = zmax / (float)(NV_FOG_SIZE - 2);
+    for (int k = 0; k < NV_FOG_SIZE; k++) {
+        const uint8_t a = (uint8_t)(nv_zclut(t, (uint32_t)(((float)k + 0.5f) * step)) >> 24);
+        for (int j = 0; j < 3; j++) {
+            bytes[0][k][j] = 0;
+            bytes[1][k][j] = 255;
+        }
+        bytes[0][k][3] = bytes[1][k][3] = a;
+    }
+    float g[16];
+    nv_gs(&p->views[c->view], g);
+    const float x = (v[0].pos[0] * g[0] + g[12]) * 0.5f + 0.5f, y = 0.5f - (v[0].pos[1] * g[5] + g[13]) * 0.5f;
+    const float rx = fabsf((v[1].pos[0] - v[0].pos[0]) * g[0]) * 0.5f, ry = fabsf((v[16 * 3 + 1].pos[1] - v[0].pos[1]) * g[5]) * 0.5f;
+    if (rx <= 0.0f || ry <= 0.0f) {
+        return;
+    }
+    const float at[4] = { x * NV_WIDTH, y * NV_HEIGHT, 1.0f / (rx * NV_WIDTH), 1.0f / (ry * NV_HEIGHT) };
+    const float all = 255.0f / (128.0f * 128.0f), light[2] = { (float)v[0].col[3] * all,
+                                                               ((float)v[1].col[3] - (float)v[0].col[3]) * all };
+    if (!nv_gpu_dark((const uint8_t(*)[NV_FOG_SIZE][4])bytes, step * (float)NV_FOG_SIZE, at, light)) {
+        return;
+    }
+    nv.dark = true;
+    nv.hazy = nv.negative = false;
+    nv.fog_end = i;
+}
+
 /* The game lays its fog over the finished frame, coloured by each pixel's Z through a palette. Every layer turns what is
  * there into there x m + a with m and a the Z's alone, so all of them make one table that the draws themselves apply. */
 static uint32_t nv_hash(uint32_t h, const void *data, size_t size)
@@ -1813,6 +1858,8 @@ static void nv_fog(const NwPacket *p)
     bool back = true, coloured = false;
     float zmax = 0.0f;
     nv.fog_end = 0;
+    nv.dark = false;
+    uint32_t dark = 0;
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
         back = c->op == NW_CMD_TARGET ? c->target.surf.addr == NW_SURF_BACK : back;
@@ -1820,9 +1867,13 @@ static void nv_fog(const NwPacket *p)
             nv.fog_end = nv.fog_end ? nv.fog_end : i;
             zmax = SDL_max(zmax, p->verts[c->first].pos[2]);
         }
+        dark = back && !dark && nv_zmode(p, c) == 0x09 ? i : dark;
     }
     if (!nv.fog_end || zmax <= 0.0f) {
         nv.fog_end = 0;
+        if (dark) {
+            nv_dark(p, dark);
+        }
         return;
     }
     /* The same palettes and colours most frames. */

@@ -38,7 +38,7 @@ typedef struct NvTexture {
 typedef struct NvProgram {
     uint32_t key;
     SceGxmFragmentProgram *program;
-    const SceGxmProgramParameter *ref;
+    const SceGxmProgramParameter *ref, *spot, *light;
     int8_t tex, fog; /* the units, -1 none */
 } NvProgram;
 
@@ -75,7 +75,8 @@ static struct {
     uint16_t find[512]; /* programs by their key's hash, 1 more; 0 none */
     SceGxmTexture fog;
     float fog_scale;
-    bool fog_coloured;
+    bool fog_coloured, dark;
+    float spot[4], cone[4];
     /* what the context has */
     int now_vs;
     const NvProgram *now_fs;
@@ -657,7 +658,23 @@ void nv_gpu_fog(const uint8_t rgba[2][NV_FOG_SIZE][4], float zmax, bool coloured
     sceGxmTextureSetVAddrMode(&g.fog, SCE_GXM_TEXTURE_ADDR_CLAMP);
     g.fog_scale = 0.5f * 8388607.0f / zmax;
     g.fog_coloured = coloured;
+    g.dark = false;
     g.now_fog = false;
+}
+
+bool nv_gpu_dark(const uint8_t rgba[2][NV_FOG_SIZE][4], float zmax, const float at[4], const float light[2])
+{
+    for (int i = 0; i < 2 * 3; i++) {
+        if (!g.shaders->fs[i * NV_FX_COUNT + NV_FX_DARK]) {
+            return false;
+        }
+    }
+    nv_gpu_fog(rgba, zmax, false);
+    memcpy(g.spot, at, sizeof(g.spot));
+    g.cone[0] = light[0];
+    g.cone[1] = light[1];
+    g.dark = true;
+    return true;
 }
 
 uint32_t nv_gpu_waited_us(void)
@@ -739,6 +756,7 @@ static const NvProgram *nv_program(const NvState *s, int vs)
 {
     static const uint8_t ops[] = { SCE_GXM_BLEND_FUNC_ADD, SCE_GXM_BLEND_FUNC_SUBTRACT, SCE_GXM_BLEND_FUNC_REVERSE_SUBTRACT };
     int fx = s->blend && !s->twice && s->mode.as_colour ? NV_FX_ALPHA
+             : s->fog != NV_FOG_NONE && g.dark          ? NV_FX_DARK
              : s->fog == NV_FOG_MIX                     ? (g.fog_coloured ? NV_FX_MIX_COLOURED : NV_FX_MIX)
              : s->fog == NV_FOG_DIM                     ? (g.fog_coloured ? NV_FX_DIM_COLOURED : NV_FX_DIM)
                                                         : NV_FX_NONE;
@@ -788,6 +806,8 @@ static const NvProgram *nv_program(const NvState *s, int vs)
     }
     const SceGxmProgramParameter *tex = nv_parameter(code, NV_NAME_SAMPLER), *fog = nv_parameter(code, "uFog");
     p->ref = nv_parameter(code, NV_NAME_REF);
+    p->spot = nv_parameter(code, "uSpot");
+    p->light = nv_parameter(code, "uLight");
     p->tex = tex ? (int8_t)sceGxmProgramParameterGetResourceIndex(tex) : -1;
     p->fog = fog ? (int8_t)sceGxmProgramParameterGetResourceIndex(fog) : -1;
     return p;
@@ -867,10 +887,18 @@ static bool nv_state(const NvState *s, int vs)
         g.now_fog = true;
         sceGxmSetFragmentTexture(g.context, (unsigned)p->fog, &g.fog);
     }
-    if (p->ref) {
+    if (p->ref || p->spot) {
         void *u = NULL;
         sceGxmReserveFragmentDefaultUniformBuffer(g.context, &u);
-        sceGxmSetUniformDataF(u, p->ref, 0, 1, &s->ref);
+        if (p->ref) {
+            sceGxmSetUniformDataF(u, p->ref, 0, 1, &s->ref);
+        }
+        if (p->spot) {
+            sceGxmSetUniformDataF(u, p->spot, 0, 4, g.spot);
+        }
+        if (p->light) {
+            sceGxmSetUniformDataF(u, p->light, 0, 4, g.cone);
+        }
     }
     nv_test_fragment(g.context, p->program);
     return true;

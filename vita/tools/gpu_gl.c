@@ -71,7 +71,7 @@ static const char vs_water[] = "#version 330 core\n"
     " vec2 uv=w.xy*u_light[1].z; if(p.w>0.01){ p=vec4(p.xyz/p.w,1.0); uv=min(uv+p.xy*u_light[0].xy+u_light[0].zw,u_light[1].xy); }\n"
     " gl_Position=p; v_uv=uv; vec4 col=u_light[2];\n" FINISH;
 static const char fs[] =
-    "in vec4 v_col; in vec2 v_uv; in vec2 v_fog; uniform sampler2D u_tex; uniform sampler2D u_fogtex; uniform vec4 u_ref; out vec4 o;\n"
+    "in vec4 v_col; in vec2 v_uv; in vec2 v_fog; uniform sampler2D u_tex; uniform sampler2D u_fogtex; uniform vec4 u_ref; uniform vec4 u_spot; uniform vec4 u_dark; out vec4 o;\n"
     "void main(){ vec4 c=v_col;\n"
     "#if TEX\n c*=texture(u_tex,v_uv);\n#endif\n"
     "#if TEST == 1\n if(c.a<u_ref.x) discard;\n#elif TEST == 2\n if(c.a>=u_ref.x) discard;\n#endif\n"
@@ -79,15 +79,18 @@ static const char fs[] =
     "#if FOGCOL\n vec4 mm=textureProj(u_fogtex,vec3(v_fog.x,0.75*v_fog.y,v_fog.y)); vec3 m=mm.rgb*(mm.a*2.0-1.0);\n#else\n float m=f.a;\n#endif\n"
     " c.rgb=min(c.rgb,1.0)*m;\n"
     "#if FOG == 1\n c.rgb+=f.rgb;\n#endif\n#endif\n"
+    "#if DARK\n float far=textureProj(u_fogtex,vec3(v_fog.x,0.25*v_fog.y,v_fog.y)).a; float r=min(length((vec2(gl_FragCoord.x,544.0-gl_FragCoord.y)-u_spot.xy)*u_spot.zw),1.0);\n"
+    " c.rgb=min(c.rgb,1.0)*min(far*(u_dark.x+u_dark.y*r),255.0/128.0);\n#endif\n"
     "#if ASCOL\n c.rgb=c.aaa;\n#endif\n"
     " o=c; }\n";
 
 static struct {
-    GLuint frame[512], nframe, prog[6][2][3][6], fogtex, vao_mesh, vao_clip, vao_lit, vao_skin, vbo, ibo, quads, order, fbo, col, depth;
+    GLuint frame[512], nframe, prog[6][2][3][7], fogtex, vao_mesh, vao_clip, vao_lit, vao_skin, vbo, ibo, quads, order, fbo, col, depth;
     NvVertex *verts;
     uint32_t nverts;
     float fogscale;
-    bool fogcol;
+    bool fogcol, dark;
+    float spot[4], light[2];
 } g;
 
 static GLuint shader(GLenum type, const char *a, const char *b)
@@ -138,7 +141,7 @@ static void draw_elements(const NvState *s, int vs, GLsizei n)
         glColorMask(0, 0, 0, 0);
         glDepthMask(0);
         if (s->test) { /* every pixel, whatever its alpha */
-            GLuint p = g.prog[vs][s->tex != 0][s->test][s->fog ? s->fog + (g.fogcol ? 3 : 0) : 0];
+            GLuint p = g.prog[vs][s->tex != 0][s->test][s->fog ? g.dark ? 6 : s->fog + (g.fogcol ? 3 : 0) : 0];
             glUniform4f(glGetUniformLocation(p, "u_ref"), s->test == NV_TEST_PASS ? -1.0f : 1e9f, 0, 0, 0);
         }
         count.begin(0x8914, count.query);
@@ -156,12 +159,12 @@ bool nv_gpu_init(void)
 {
     for (int v = 0; v < 6; v++) {
         for (int t = 0; t < 2; t++) {
-            for (int i = 0; i < 18; i++) {
-                char head[160];
+            for (int i = 0; i < 21; i++) {
+                char head[200];
                 int k = i % 3, f = i / 3;
                 SDL_snprintf(head, sizeof(head),
-                             "#version 330 core\n#define TEX %d\n#define TEST %d\n#define FOG %d\n#define ASCOL %d\n#define FOGCOL %d\n",
-                             t, k, f == 3 ? 0 : f % 3, f == 3, f > 3);
+                             "#version 330 core\n#define TEX %d\n#define TEST %d\n#define FOG %d\n#define ASCOL %d\n#define FOGCOL %d\n#define DARK %d\n",
+                             t, k, f == 3 || f == 6 ? 0 : f % 3, f == 3, f == 4 || f == 5, f == 6);
                 GLuint p = g.prog[v][t][k][f] = glCreateProgram();
                 glAttachShader(p, shader(GL_VERTEX_SHADER, v == 5 ? vs_water : v == 4 ? vs_particle : v == 3 ? vs_skin : v == 2 ? vs_lit : v ? vs_clip : vs_mesh, ""));
                 glAttachShader(p, shader(GL_FRAGMENT_SHADER, head, fs));
@@ -231,7 +234,17 @@ void nv_gpu_fog(const uint8_t rgba[2][NV_FOG_SIZE][4], float zmax, bool coloured
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, NV_FOG_SIZE, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     glActiveTexture(GL_TEXTURE0);
     g.fogcol = coloured;
+    g.dark = false;
     g.fogscale = 0.5f * 8388607.0f / zmax;
+}
+
+bool nv_gpu_dark(const uint8_t rgba[2][NV_FOG_SIZE][4], float zmax, const float at[4], const float light[2])
+{
+    nv_gpu_fog(rgba, zmax, false);
+    memcpy(g.spot, at, sizeof(g.spot));
+    memcpy(g.light, light, sizeof(g.light));
+    g.dark = true;
+    return true;
 }
 
 unsigned nv_gpu_texture(const NwTex *t, const NwTex *clut)
@@ -348,11 +361,13 @@ static GLenum factor(NwBlendFactor f)
 static GLuint state(const NvState *s, int vs)
 {
     static const GLenum eq[] = { GL_FUNC_ADD, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT };
-    GLuint p = g.prog[vs][s->tex != 0][s->test][s->blend && !s->twice && s->mode.as_colour ? 3 : s->fog ? s->fog + (g.fogcol ? 3 : 0) : 0];
+    GLuint p = g.prog[vs][s->tex != 0][s->test][s->blend && !s->twice && s->mode.as_colour ? 3 : s->fog ? g.dark ? 6 : s->fog + (g.fogcol ? 3 : 0) : 0];
     glUseProgram(p);
     glUniform4fv(glGetUniformLocation(p, "u_scale"), 1, s->scale);
     glUniform4f(glGetUniformLocation(p, "u_ref"), s->ref, 0, 0, 0);
     glUniform4f(glGetUniformLocation(p, "u_fog"), s->fog_far ? 0.0f : g.fogscale, 0, 0, 0);
+    glUniform4fv(glGetUniformLocation(p, "u_spot"), 1, g.spot);
+    glUniform4f(glGetUniformLocation(p, "u_dark"), g.light[0], g.light[1], 0, 0);
     glUniform1i(glGetUniformLocation(p, "u_fogtex"), 1);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(s->zalways ? GL_ALWAYS : GL_LEQUAL);

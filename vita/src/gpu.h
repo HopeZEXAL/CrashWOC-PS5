@@ -80,6 +80,10 @@ void nv_gpu_end(void);
  * coloured: the factor is the second row's rgb, not the first's alpha, and below zero where its alpha is 0. */
 #define NV_FOG_SIZE 512
 void nv_gpu_fog(const uint8_t rgba[2][NV_FOG_SIZE][4], float zmax, bool coloured);
+/* Instead of the frame's fog, darkness but for a light: colour x min(the first's alpha x (light[0] + light[1] x r), 255 / 128),
+ * r from 0 at the light's middle to 1 at its rim and past it. at: the middle's x and y in pixels, 1 / its radii.
+ * false: this cannot. */
+bool nv_gpu_dark(const uint8_t rgba[2][NV_FOG_SIZE][4], float zmax, const float at[4], const float light[2]);
 /* This frame's vertices, NULL when the frame's memory is full; written, in order and not read, before they are drawn. */
 NvVertex *nv_gpu_verts(uint32_t n);
 /* Gives back the end of the last nv_gpu_verts: only used of it are. */
