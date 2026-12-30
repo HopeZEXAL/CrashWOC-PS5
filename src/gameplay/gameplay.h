@@ -293,6 +293,7 @@ NwMovementProfile nw_movement_profile(const NwMovement *m);
     X(bool, relic_spin, true) \
     X(bool, freeze_timer, true) \
     X(bool, relic_target, true) \
+    X(bool, crate_fruit, false) \
     X(int, camera_stability, 50) /* % of a jump the camera ignores; 0 = retail */ \
     X(bool, hub_gem, true) \
     X(bool, first_boss_cut, true) \
