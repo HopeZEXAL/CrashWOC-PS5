@@ -291,6 +291,7 @@ NwMovementProfile nw_movement_profile(const NwMovement *m);
     X(bool, loading_minigame, false) \
     X(bool, long_time_names, false) \
     X(bool, relic_spin, true) \
+    X(bool, freeze_timer, true) \
     X(int, camera_stability, 50) /* % of a jump the camera ignores; 0 = retail */ \
     X(bool, hub_gem, true) \
     X(bool, first_boss_cut, true) \
