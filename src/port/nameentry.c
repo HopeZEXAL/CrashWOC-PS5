@@ -1,5 +1,7 @@
 #include "port/nameentry.h"
 
+#include "console.h"
+
 #include <SDL3/SDL.h>
 
 #include "game/gametypes.h"
@@ -50,6 +52,9 @@ bool nw_nameentry_wanted(void)
 
 void nw_nameentry_set_keyboard(bool keyboard)
 {
+#if NW_CONSOLE
+    keyboard = false; /* the letter table, always: no keyboard to type on */
+#endif
     SDL_SetAtomicInt(&nw_nameentry.keyboard, keyboard);
 }
 

@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include "console.h"
 #include "app.h"
 #include "audio/nusound.h"
 #include "frontend/help.h"
@@ -991,8 +992,10 @@ static void nw_boot_percent(const char *label, const char *help, int *value, int
     nw_debug_indent(false);
 }
 
+#if !NW_CONSOLE
 static uint64_t nw_boot_copied;
 static unsigned nw_boot_copied_parts;
+#endif
 
 static void nw_boot_profile(NwSettings *s, unsigned parts)
 {
@@ -1005,6 +1008,7 @@ static void nw_boot_profile(NwSettings *s, unsigned parts)
     if (nw_debug_button("N. Hanced")) {
         s->movement = (NwMovement)NW_MOVEMENT_NHANCED;
     }
+#if !NW_CONSOLE /* no clipboard on a console */
     nw_debug_same_line(0.0f);
     bool copied = nw_boot_copied_parts == parts && SDL_GetTicks() - nw_boot_copied < 1500;
     if (nw_debug_button(copied ? "Copied###copy" : "Copy###copy") && nw_profiles_copy(parts)) {
@@ -1012,6 +1016,9 @@ static void nw_boot_profile(NwSettings *s, unsigned parts)
         nw_boot_copied_parts = parts;
     }
     nw_debug_tooltip("copy this panel's settings to the clipboard for sharing");
+#else
+    (void)parts;
+#endif
 }
 
 #define NW_BOOT_SWITCH_ITEM(f, label, on_, help) on = nw_boot_switch(label, help, &c->f);

@@ -1,5 +1,7 @@
 #include "menus/registry.h"
 
+#include "console.h"
+
 #include "menus/movement.h"
 
 #include <SDL3/SDL.h>
@@ -116,8 +118,13 @@ bool nw_row_open(const NwRow *r, const NwMenuView *v, bool counted)
     if (counted && r->run == NW_RUN_FIXED) {
         return false;
     }
-#ifdef __PROSPERO__
-    /* One full-screen picture in step with the TV, no Discord and no updater on the PS5 */
+#if NW_CONSOLE
+    if (r->id == NW_ROW_PROMPTS) {
+        return false; /* the console's own buttons */
+    }
+#endif
+#if NW_CONSOLE
+    /* One full-screen picture in step with the screen, no Discord and no updater on a console */
     if (r->id == NW_ROW_WINDOW || r->id == NW_ROW_RESOLUTION || r->id == NW_ROW_VSYNC ||
         r->id == NW_ROW_GRAPHICS_CARD || r->id == NW_ROW_DISCORD || r->id == NW_ROW_UPDATES) {
         return false;

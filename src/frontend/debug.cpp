@@ -1,5 +1,7 @@
 #include "frontend/debug.h"
 
+#include "console.h"
+
 #include <float.h>
 #include <stdarg.h>
 
@@ -294,10 +296,10 @@ static void nw_debug_menu_item(NwDebugItem *item)
     } else if (item->kind == NW_DEBUG_PANEL) {
         char label[80];
         SDL_snprintf(label, sizeof(label), "%s...", item->label);
-        if (ImGui::MenuItem(label, item->key ? SDL_GetScancodeName(item->key) : NULL)) {
+        if (ImGui::MenuItem(label, item->key && !NW_CONSOLE ? SDL_GetScancodeName(item->key) : NULL)) {
             item->open = item->focus = true;
         }
-    } else if (ImGui::MenuItem(item->label, item->key ? SDL_GetScancodeName(item->key) : NULL)) {
+    } else if (ImGui::MenuItem(item->label, item->key && !NW_CONSOLE ? SDL_GetScancodeName(item->key) : NULL)) {
         item->fn(item->user);
     }
 }

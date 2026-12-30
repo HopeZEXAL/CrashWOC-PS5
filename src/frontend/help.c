@@ -1,5 +1,7 @@
 #include "frontend/help.h"
 
+#include "console.h"
+
 #include "app.h"
 #include "frontend/debug.h"
 #include "gfx/gl.h"
@@ -8,7 +10,7 @@
 #include "vfs/extract.h"
 
 #define NW_HELP_ISSUES "https://github.com/denzi-gh/crashwoc-nuworld/issues/new"
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) || NW_CONSOLE
 #define NW_HELP_DESKTOP false
 #else
 #define NW_HELP_DESKTOP true
@@ -70,6 +72,16 @@ static void nw_help_info(void *unused)
     SDL_free(folder);
 }
 
+#if NW_CONSOLE
+static void nw_help_console(void *unused)
+{
+    (void)unused;
+    nw_debug_text("Report bugs at %s", NW_CONSOLE_ISSUES);
+    nw_debug_text("Attach nuworld.log from %s", nw_help.root ? nw_help.root : "the data folder");
+    nw_debug_text("%s (decomp %s)", nw_build_id, nw_build_decomp);
+}
+#endif
+
 void nw_help_start(SDL_Window *window, const char *root)
 {
     nw_help.window = window;
@@ -77,10 +89,15 @@ void nw_help_start(SDL_Window *window, const char *root)
     if (NW_HELP_DESKTOP && nw_help.root) {
         nw_debug_action("Help", "Open data folder", SDL_SCANCODE_UNKNOWN, nw_help_open, nw_help.root);
     }
+#if NW_CONSOLE /* no clipboard or browser: where bugs go, and the log to send with them */
+    (void)nw_help_info;
+    nw_debug_panel("Help", "Report a bug", nw_help_console, NULL, false);
+#else
     nw_debug_action("Help", "Copy system info", SDL_SCANCODE_UNKNOWN, nw_help_info, NULL);
     nw_debug_action("Help", "Send beta feedback", SDL_SCANCODE_UNKNOWN, nw_help_open,
                     (void *)(NW_HELP_ISSUES "?template=0-beta_feedback.yml"));
     nw_debug_action("Help", "Report a bug", SDL_SCANCODE_UNKNOWN, nw_help_open, (void *)(NW_HELP_ISSUES "/choose"));
+#endif
 }
 
 void nw_help_stop(void)

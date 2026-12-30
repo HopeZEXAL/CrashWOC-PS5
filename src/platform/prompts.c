@@ -1,5 +1,7 @@
 #include "platform/prompts.h"
 
+#include "console.h"
+
 #include <SDL3/SDL.h>
 
 /* By SDL_GamepadButton; NULL draws the button's name. The guide buttons are brand logos. */
@@ -81,6 +83,10 @@ static const struct {
 
 NwPromptStyle nw_prompts_style(NwPromptStyle style, const NwPromptDevice *d)
 {
+#if NW_CONSOLE
+    (void)style, (void)d;
+    return NW_CONSOLE_PROMPTS; /* the console's own buttons, whatever the settings file says */
+#endif
     if (style != NW_PROMPTS_AUTO) {
         return style;
     }

@@ -1,5 +1,7 @@
 #include "frontend/profiles.h"
 
+#include "console.h"
+
 #include <stdint.h>
 
 #include "frontend/debug.h"
@@ -10,7 +12,7 @@
 
 #define NW_PROFILES_MAX 128
 #define NW_PROFILES_FILE_MAX (256 * 1024)
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) || NW_CONSOLE
 #define NW_PROFILES_DESKTOP false
 #else
 #define NW_PROFILES_DESKTOP true
@@ -545,6 +547,7 @@ static void nw_profiles_draw(void *user)
         }
     }
 
+#if !NW_CONSOLE /* sharing goes through files, the clipboard and the window */
     nw_debug_heading("Share");
     nw_debug_enable_begin(nw_profiles.dialog_event != 0);
     if (nw_debug_button("Import...")) {
@@ -575,6 +578,7 @@ static void nw_profiles_draw(void *user)
             nw_profiles_copy(1u << p);
         }
     }
+#endif
     if (nw_profiles.notice[0]) {
         nw_debug_text("%s", nw_profiles.notice);
     }

@@ -5,6 +5,18 @@ CrashWOC-Vita's do: 0.15 was published as v1.0 and 0.16 as v1.1.
 
 ## Next release
 
+## 0.19 (test build)
+
+What only a PC has is out of sight. The same switch (NW_CONSOLE) covers CrashWOC-Vita and CrashWOC-Switch, so the
+three can hide the same things.
+
+- Button pictures are always the PlayStation's; the Button Prompts option is gone.
+- The Change Buttons help reads "For the controller."; the debug menu's control panel has no keyboard column.
+- The debug menu shows no keyboard shortcuts, and its movement panels have no Copy to clipboard.
+- Movement profiles leave out Import, Paste, Open Folder and Copy to Clipboard.
+- Help > Report a Bug says where to report bugs and which log to attach, in place of web links.
+- A time trial's name is always picked from the letter table, even with no controller connected.
+
 ## 0.18 (2026-12-29)
 
 The changes from CrashWOC-Vita that are the game's own, so the two play the same.

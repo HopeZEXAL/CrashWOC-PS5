@@ -1,12 +1,13 @@
 #include "menus/buttons.h"
+#include "console.h"
 
 #include <SDL3/SDL.h>
 
 #include "menus/list.h"
 #include "menus/question.h"
 
-#ifdef __PROSPERO__
-enum { NW_B_PAD, NW_B_KEYS, NW_B_TABS = 1 }; /* no keyboard tab on the PS5 */
+#if NW_CONSOLE
+enum { NW_B_PAD, NW_B_KEYS, NW_B_TABS = 1 }; /* no keyboard tab on a console */
 #else
 enum { NW_B_PAD, NW_B_KEYS, NW_B_TABS };
 #endif

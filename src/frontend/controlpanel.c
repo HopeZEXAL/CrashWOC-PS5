@@ -1,5 +1,7 @@
 #include "frontend/controlpanel.h"
 
+#include "console.h"
+
 #include <SDL3/SDL.h>
 
 #include "frontend/debug.h"
@@ -68,18 +70,27 @@ static void nw_control_panel_draw(void *user)
     nw_debug_label("");
     nw_debug_same_line(NW_CONTROL_PANEL_PAD);
     nw_debug_label(pad ? pad : "no gamepad");
+#if !NW_CONSOLE
     nw_debug_same_line(NW_CONTROL_PANEL_KEYS);
     nw_debug_label("Keyboard");
+#endif
     for (int i = 0; i < NW_CONTROL_TARGETS; i++) {
         nw_debug_label(nw_control_targets[i].label);
         if (i < NW_CONTROL_BUTTONS) {
             nw_control_panel_cell(c->pad, i, false);
         }
+#if !NW_CONSOLE
         nw_control_panel_cell(c->keys, i, true);
+#endif
     }
     if (target >= 0) {
+#if NW_CONSOLE
+        (void)keys;
+        nw_debug_text("Press a button or trigger for %s", nw_control_targets[target].label);
+#else
         nw_debug_text("Press a %s for %s; Esc cancels", keys ? "key" : "button or trigger",
                       nw_control_targets[target].label);
+#endif
         if (nw_debug_button("Clear")) {
             nw_controls_bind(binds, count, target, 0);
             nw_control_panel.target = -1;
