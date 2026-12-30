@@ -88,7 +88,7 @@ static void table(void)
             const NwRow *q = &rows[j];
             bool heads = r->kind == NW_KIND_SECTION, head = q->kind == NW_KIND_SECTION;
             CHECK_ROW(r, heads != head || !in_panel(q, r->panel) || strcmp(r->name, q->name) != 0);
-            CHECK_ROW(r, heads || head || r->home != q->home || r->field != q->field);
+            CHECK_ROW(r, heads || head || r->id == NW_ROW_MOVEMENT_OPTIONS || r->home != q->home || r->field != q->field);
         }
         if (r->kind == NW_KIND_SECTION) {
             int own = 0, shown[4] = { 0 };

@@ -50,6 +50,9 @@ bool nw_save_store(const char *dir, int n, const NwSaveRegistry *reg, const uint
 /* Moves save n's file to .bak; NW_SAVE_NONE when it has none. */
 NwSaveResult nw_save_remove(const char *dir, int n);
 bool nw_save_exists(const char *dir, int n);
+/* Which of the NW_SAVE_TOTAL saves have any file; all of them when the folder cannot be listed. */
+void nw_save_present(const char *dir, uint8_t *present);
+bool nw_save_has_autos(const char *dir);
 /* Whether dir has had saves: a save's file, or the .bak a deleted one leaves. */
 bool nw_save_started(const char *dir);
 /* The save written last by file time (ties: the higher), -1 without; *last (may be NULL): the highest save. */

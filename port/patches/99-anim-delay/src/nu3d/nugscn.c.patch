@@ -1,0 +1,26 @@
+--- a/src/nu3d/nugscn.c
++++ b/src/nu3d/nugscn.c
+@@ -2496,6 +2496,11 @@ void NuGScnUpdate(struct nugscn_s *scene, float dt)
+                 if (anim->backwards) {
+                     time = animdata->time + 1.0f - time;
+                 }
++#ifdef NW_HOST
++            } else {
++                /* NW: retail leaves the time unset while the start delay runs; the first frame it will show. */
++                time = anim->backwards ? animdata->time : 1.0f;
++#endif
+             }
+         } else {
+             time = anim->ltime;
+@@ -2621,6 +2626,11 @@ void NuGScnRndr2(struct nugscn_s *scene, float dt)
+                                 if (anim->backwards) {
+                                     time = animdata->time + 1.0f - time;
+                                 }
++#ifdef NW_HOST
++                            } else {
++                                /* NW: retail leaves the time unset while the start delay runs; the first frame it will show. */
++                                time = anim->backwards ? animdata->time : 1.0f;
++#endif
+                             }
+                         } else {
+                             time = anim->ltime;

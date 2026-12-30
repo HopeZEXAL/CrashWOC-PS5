@@ -36,6 +36,7 @@ typedef enum NwRowType {
     NW_TYPE_SIZE,
     NW_TYPE_MOVEMENT,
     NW_TYPE_CONTROLS,
+    NW_TYPE_CHEATS,
 } NwRowType;
 
 typedef enum NwMenuShown {
@@ -75,10 +76,21 @@ typedef struct NwMenuFacts {
 
 enum { NW_AUTOSAVE_OFF, NW_AUTOSAVE_ON, NW_AUTOSAVE_OVER_NEWER };
 
+#define NW_POWERS 6
+#define NW_CHEAT_LEVELS 35
+
+/* What the save has, by its own flags; items: what there is to have. */
+typedef struct NwCheatsHave {
+    bool valid, invincible;
+    uint8_t powers;
+    uint16_t items[NW_CHEAT_LEVELS], flags[NW_CHEAT_LEVELS];
+} NwCheatsHave;
+
 typedef struct NwSaveOptions {
     int music, sfx, language;
     bool surround, autosave;
     bool can_language, can_autosave, newer_autosave;
+    NwCheatsHave cheats;
 } NwSaveOptions;
 
 typedef struct NwMenuView {
@@ -197,6 +209,7 @@ typedef struct NwRow {
       NW_CHOICES(nw_row_touch_shoulders)) \
     S(MOVEMENT, GAMEPLAY, NULL, "Movement") \
     X(PROFILE, GAMEPLAY, CHOICE, SETTINGS, NOW, FIXED, NULL, "Profile", movement, NW_CHOICES(nw_row_profiles)) \
+    X(MOVEMENT_OPTIONS, GAMEPLAY, LINK, SETTINGS, NOW, FIXED, NULL, "Movement options", movement) \
     S(HUD_SECTION, GAMEPLAY, "Gameplay", "HUD") \
     X(AIR_INDICATOR, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "Air indicator", air_indicator) \
     X(BOSS_HEALTH, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "Boss health visuals", boss_health) \
@@ -223,9 +236,14 @@ typedef struct NwRow {
     S(FUN, EXTRAS, "Extras", "Fun") \
     X(HOLIDAY, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "Holiday changes", holiday) \
     X(WOMBAT, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "WOMBAT cheat", wombat) \
+    S(CHEATS_SECTION, EXTRAS, NULL, "Cheats") \
+    X(CHEATS, EXTRAS, LINK, SAVE, NOW, FIXED, NULL, "Choose cheats", cheats) \
     S(RECORDS, TRIALS, NULL, "Records") \
     X(LONG_NAMES, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Names of up to 8 letters", long_time_names) \
     X(RELIC_SPIN, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Turning relic on records", relic_spin) \
+    S(CLOCK, TRIALS, NULL, "Clock") \
+    X(FREEZE_TIMER, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Frozen time countdown", freeze_timer) \
+    X(RELIC_TARGET, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Relic time to beat", relic_target) \
     S(GAME, SYSTEM, NULL, "Game") \
     X(LANGUAGE, SYSTEM, CHOICE, SAVE, NOW, FREE, NULL, "Language", language, NW_CHOICES(nw_row_languages)) \
     X(AUTOSAVE, SYSTEM, TOGGLE, SAVE, NOW, FIXED, NULL, "Autosave", autosave) \

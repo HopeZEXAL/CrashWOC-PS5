@@ -21,6 +21,8 @@ void nw_nusound_rpc(unsigned fno, const void *send, size_t ssize, void *recv, si
 bool nw_nusound_start_thread(void);
 /* The thread's working time in us since the last call; behind: how far it is from the clock, in us. */
 int nw_nusound_thread_us(int *behind);
+/* The time the game waited for the thread at its commands since the last call, in us. */
+int nw_nusound_waited_us(void);
 
 void nw_nusound_cd_moved(void);
 

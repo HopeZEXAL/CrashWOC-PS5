@@ -98,12 +98,12 @@ static void nw_menulink_take(uint64_t ms)
     while (nw_link_take(&c)) {
         const NwRow *r = nw_row(c.row);
         NwBind b;
-        if (r->kind == NW_KIND_LINK && nw_bind_of(c.value, &b) && b.what == NW_BIND_LISTEN) {
+        if (r->id == NW_ROW_BUTTONS && nw_bind_of(c.value, &b) && b.what == NW_BIND_LISTEN) {
             nw_menulink_listen(c.value, ms);
             continue;
         }
         const bool set = nw_row_set(r, v, &v->s, c.value);
-        nw_menulink.refused = r->kind == NW_KIND_LINK ? !set : nw_menulink.refused;
+        nw_menulink.refused = r->id == NW_ROW_BUTTONS ? !set : nw_menulink.refused;
         if (!set) {
             continue;
         }

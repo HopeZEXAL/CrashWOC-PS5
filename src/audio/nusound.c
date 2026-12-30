@@ -7,16 +7,24 @@
 #include <string.h>
 
 #include <SDL3/SDL.h>
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#endif
 
 #include "audio/irx.h"
 #include "audio/libsd.h"
+#include "audio/readahead.h"
 #include "audio/spu2.h"
 #include "audio/vag.h"
 
 #define NW_IRX_DT 256     /* AdpcmSetParam's dt[] */
 #define NW_IRX_REPORTED 4 /* streams in the reply */
 #define NW_IRX_NO_REQUEST 0xffff
-#define NW_IRX_RUN_US 2000    /* the sound thread's longest hold of the lock, in sound */
+#ifdef __vita__
+#define NW_IRX_RUN_US 1000    /* the sound thread's longest hold of the lock, in sound */
+#else
+#define NW_IRX_RUN_US 2000
+#endif
 #define NW_IRX_TICK_US 16666 /* the stream thread's hard timer */
 #define NW_IRX_UPLOAD_PASSES 16 /* an instant upload's passes per call; it takes up to 5, a stuck one ends there */
 #define NW_IOP_HZ 36864000u
@@ -79,9 +87,11 @@ void nw_nusound_init(const NwVfs *vfs, uint64_t (*now_us)(void))
     }
     free(irx.SPOT_IOPAddress);
     if (irx.global_dat) {
+        nw_readahead_forget(irx.global_dat->file);
         nw_dat_close(irx.global_dat);
     }
     if (irx.local_dat) {
+        nw_readahead_forget(irx.local_dat->file);
         nw_dat_close(irx.local_dat);
     }
     memset(&irx, 0, sizeof(irx));
@@ -203,6 +213,7 @@ static void nw_irx_set_dat(NwDat **dat, NwDat *store, char *dat_name, const char
         if (strcmp(dfname, dat_name) == 0) {
             return;
         }
+        nw_readahead_forget((*dat)->file);
         nw_dat_close(*dat);
         *dat = NULL;
     }
@@ -558,8 +569,7 @@ static uint32_t nw_irx_loop_seek(int idx)
 
     if (!nw_irx_seamless || !f->datfile || !f->datfile->file ||
         SDL_strncasecmp(irx.ADPCM_FileNames[idx].Filename, "SFX\\MUSIC\\", 10) != 0 ||
-        nw_vfs_seek(f->datfile->file, (int64_t)f->lsn * NW_IRX_SECTOR, 0) < 0 ||
-        nw_vfs_read(f->datfile->file, lead, n) != (int64_t)n) {
+        nw_readahead_read(f->datfile->file, (int64_t)f->lsn * NW_IRX_SECTOR, lead, n) != (int64_t)n) {
         return NW_IRX_VAG_HEADER;
     }
     while (at + 2 * NW_ADPCM_BLOCK <= n && nw_irx_silent(lead + at) && nw_irx_silent(lead + at + NW_ADPCM_BLOCK)) {
@@ -652,13 +662,22 @@ void nw_nusound_set_seamless_music(bool on)
     nw_irx_seamless = on;
 }
 
+static struct {
+    SDL_Mutex *lock; /* the module and the SPU; NULL: they run on the calling thread */
+    SDL_AtomicInt us, behind, waited;
+} nw_irx_thread;
+
 static int nw_irx_cd_read(int lsn, int sectors, uint8_t *dst)
 {
     size_t size = (size_t)sectors * NW_IRX_SECTOR;
     int64_t got = 0;
-    if (irx.cd_dat && irx.cd_dat->file && lsn >= 0 &&
-        nw_vfs_seek(irx.cd_dat->file, (int64_t)lsn * NW_IRX_SECTOR, 0) >= 0) {
-        got = nw_vfs_read(irx.cd_dat->file, dst, size);
+    if (irx.cd_dat && irx.cd_dat->file && lsn >= 0) {
+        /* The game waits for the lock held here: a playing stream waits for the card without it. */
+        if (nw_irx_thread.lock && !irx.CD_SPOT_TRANS &&
+            !nw_readahead_ready(irx.cd_dat->file, (int64_t)lsn * NW_IRX_SECTOR, size)) {
+            return 0;
+        }
+        got = nw_readahead_read(irx.cd_dat->file, (int64_t)lsn * NW_IRX_SECTOR, dst, size);
     }
     if (got < 0) {
         return 0;
@@ -703,7 +722,8 @@ static void _CdHandleEvent(void)
         if (irx.cd_localcopy) {
             memcpy(irx.cd_writeptr, irx.cd_buffer + irx.cd_localstart, (size_t)irx.cd_readlen);
         }
-        int last_readptr = irx.cd_readptr, last_dataleft = irx.cd_dataleft;
+        const int last_readptr = irx.cd_readptr, last_dataleft = irx.cd_dataleft, last_readlen = irx.cd_readlen,
+                  last_localcopy = irx.cd_localcopy, last_localstart = irx.cd_localstart;
         uint8_t *last_writeptr = irx.cd_writeptr;
         irx.cd_readptr += irx.cd_readlen;
         irx.cd_dataleft -= irx.cd_readlen;
@@ -750,6 +770,9 @@ static void _CdHandleEvent(void)
                 irx.cd_readptr = last_readptr;
                 irx.cd_dataleft = last_dataleft;
                 irx.cd_writeptr = last_writeptr;
+                irx.cd_readlen = last_readlen;
+                irx.cd_localcopy = last_localcopy;
+                irx.cd_localstart = last_localstart;
                 irx.cd_stage = 2;
                 _CdStreamInt();
             }
@@ -1292,14 +1315,12 @@ static void nw_iop_catch_up(void)
     }
 }
 
-static struct {
-    SDL_Mutex *lock; /* the module and the SPU; NULL: they run on the calling thread */
-    SDL_AtomicInt us, behind;
-} nw_irx_thread;
-
 static int SDLCALL nw_irx_run(void *user)
 {
     (void)user;
+#ifdef __vita__
+    sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_2);
+#endif
     uint64_t done = 0;
     for (;;) {
         uint64_t start = SDL_GetTicksNS(), now = iop.now_us();
@@ -1330,8 +1351,16 @@ bool nw_nusound_start_thread(void)
             return false;
         }
         SDL_DetachThread(t);
+#if defined(__vita__) || defined(__SWITCH__) /* a memory card can take a tenth of a second and more */
+        nw_readahead_start();
+#endif
     }
     return true;
+}
+
+int nw_nusound_waited_us(void)
+{
+    return SDL_SetAtomicInt(&nw_irx_thread.waited, 0);
 }
 
 int nw_nusound_thread_us(int *behind)
@@ -1498,9 +1527,12 @@ static void AdpcmSetParam(const uint16_t *jdata, size_t words)
 
 void nw_nusound_rpc(unsigned fno, const void *send, size_t ssize, void *recv, size_t rsize)
 {
-    SDL_LockMutex(nw_irx_thread.lock); /* NULL is no lock */
     if (!nw_irx_thread.lock) {
         nw_iop_catch_up();
+    } else if (!SDL_TryLockMutex(nw_irx_thread.lock)) {
+        const uint64_t start = SDL_GetTicksNS();
+        SDL_LockMutex(nw_irx_thread.lock);
+        SDL_AddAtomicInt(&nw_irx_thread.waited, (int)((SDL_GetTicksNS() - start) / 1000));
     }
     if (fno == 0 && send) {
         AdpcmSetParam(send, ssize / sizeof(uint16_t));

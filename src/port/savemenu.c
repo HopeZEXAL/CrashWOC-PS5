@@ -144,7 +144,7 @@ static void nw_savemenu_enter(struct cursor_s *cursor)
     nw_saves_autos(menu != 23 && nw_saves_has_autos());
     int latest = nw_saves_latest();
     if (latest >= 0 && latest / NW_SAVES_PAGE != nw_saves_page()) {
-        nw_saves_show(latest / NW_SAVES_PAGE);
+        nw_saves_turn(latest / NW_SAVES_PAGE);
     }
     cursor->x = latest >= 0 ? (signed char)(latest % 2) : 0;
     cursor->y = latest >= 0 ? (signed char)(latest % NW_SAVES_PAGE / 2) : 0;
@@ -177,7 +177,7 @@ void nw_savemenu_proc(struct cursor_s *cursor, struct nupad_s *pad, int old_x)
     int page = nw_saves_page();
     if ((bits & 0x2000) && old_x == 1 && cursor->x == 0) {
         if (page + 1 < nw_saves_pages()) {
-            nw_saves_show(page + 1);
+            nw_saves_turn(page + 1);
         } else {
             if (menu != 23 && !nw_saves_automatic() && nw_saves_has_autos()) {
                 nw_saves_autos(true);
@@ -187,11 +187,11 @@ void nw_savemenu_proc(struct cursor_s *cursor, struct nupad_s *pad, int old_x)
         }
     } else if ((bits & 0x8000) && old_x == 0 && cursor->x == 1) {
         if (page > 0) {
-            nw_saves_show(page - 1);
+            nw_saves_turn(page - 1);
         } else {
             if (menu != 23 && nw_saves_automatic()) {
                 nw_saves_autos(false);
-                nw_saves_show(nw_saves_pages() - 1);
+                nw_saves_turn(nw_saves_pages() - 1);
             } else {
                 cursor->x = 0;
             }

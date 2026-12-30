@@ -284,6 +284,7 @@ target_link_libraries(nuworld_gfx PUBLIC nuworld_vfs)
 add_library(nuworld_audio STATIC
   src/audio/libsd.c
   src/audio/nusound.c
+  src/audio/readahead.c
   src/audio/sfx.c
   src/audio/spu2.c
   src/audio/vag.c)
@@ -308,7 +309,9 @@ add_library(nuworld_menus STATIC
   src/menus/link.c
   src/menus/list.c
   src/menus/lower.c
+  src/menus/cheats.c
   src/menus/menu.c
+  src/menus/movement.c
   src/menus/options.c
   src/menus/paint.c
   src/menus/pause.c
