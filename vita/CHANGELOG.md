@@ -4,6 +4,11 @@ What goes into the next release's notes. Each fix or change is added here as it 
 
 ## Next release
 
+### 0.43
+
+- **New:** in time trials, a second smaller timer over the clock counts down how long it is still frozen, all the time
+  crates' seconds together. Options > Time Trials > Frozen Time Countdown turns it off.
+
 ### 0.42
 
 - **Fixed:** the bug's light in Knight Time had steps and blocks, most of all on the stairs. It fades smoothly now, and what
