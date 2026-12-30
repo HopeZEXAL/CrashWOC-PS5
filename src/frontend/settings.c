@@ -349,6 +349,8 @@ static const NwSettingKey nw_settings_keys[] = {
       .help = "true: the relic next to a new time trial record turns, its glow widening and narrowing with it" },
     { .table = "game", .name = "freeze_timer", .kind = NW_SETTING_BOOL, NW_FIELD(freeze_timer),
       .help = "true: over a time trial's clock, how long the time crates still hold it" },
+    { .table = "game", .name = "relic_target", .kind = NW_SETTING_BOOL, NW_FIELD(relic_target),
+      .help = "true: over a time trial's clock, the best relic still to be had and its time" },
     { .table = "game", .name = "camera_stability", .kind = NW_SETTING_INT, NW_FIELD(camera_stability), .lo = 0,
       .hi = 100, .help = "0-100, share of Crash's jump the camera ignores; 0: PS2, 100: holds height until landing" },
     { .table = "game", .name = "hub_gem", .kind = NW_SETTING_BOOL, NW_FIELD(hub_gem), .hidden = true },
@@ -468,6 +470,7 @@ void nw_settings_defaults(NwSettings *s)
     s->long_time_names = false;
     s->relic_spin = false;
     s->freeze_timer = true;
+    s->relic_target = true;
     s->camera_stability = 0;
     s->hub_gem = false; /* a teaser gem that does nothing yet */
     s->first_boss_cut = true;

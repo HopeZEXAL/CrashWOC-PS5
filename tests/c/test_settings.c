@@ -375,6 +375,8 @@ int main(int argc, char *argv[])
     CHECK(read_text("[game]\nrelic_spin = false\n", &s) && !s.relic_spin);
     CHECK(s.freeze_timer);
     CHECK(read_text("[game]\nfreeze_timer = false\n", &s) && !s.freeze_timer);
+    CHECK(s.relic_target);
+    CHECK(read_text("[game]\nrelic_target = false\n", &s) && !s.relic_target);
     nw_settings_defaults(&s);
     CHECK(s.discord);
     CHECK(read_text("[discord]\nenabled = false\n", &s) && !s.discord);

@@ -228,6 +228,7 @@ typedef struct NwRow {
     X(RELIC_SPIN, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Turning relic on records", relic_spin) \
     S(CLOCK, TRIALS, NULL, "Clock") \
     X(FREEZE_TIMER, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Frozen time countdown", freeze_timer) \
+    X(RELIC_TARGET, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Relic time to beat", relic_target) \
     S(GAME, SYSTEM, NULL, "Game") \
     X(LANGUAGE, SYSTEM, CHOICE, SAVE, NOW, FREE, NULL, "Language", language, NW_CHOICES(nw_row_languages)) \
     X(AUTOSAVE, SYSTEM, TOGGLE, SAVE, NOW, FIXED, NULL, "Autosave", autosave) \
