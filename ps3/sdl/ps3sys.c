@@ -1,13 +1,16 @@
 /* What SDL3 needs of the PS3: lv2's threads, mutexes and semaphores, its clock, and libaudio. */
 #include "SDL_internal.h"
 
+#include <errno.h>
 #include <stdio.h>
 
 #include <audio/audio.h>
 #include <ppu-lv2.h>
 #include <sys/event_queue.h>
+#include <sys/file.h>
 #include <sys/mutex.h>
 #include <sys/sem.h>
+#include <sys/stat.h>
 #include <sys/systime.h>
 #include <sys/thread.h>
 #include <time.h>
@@ -428,4 +431,16 @@ FILE *nw_ps3_fopen(const char *path, const char *mode)
         setvbuf(f, NULL, _IOFBF, 32 * 1024);
     }
     return f;
+}
+
+/* What SDL_sysfsops.c removes with: newlib's remove() only does files. */
+int nw_ps3_remove(const char *path)
+{
+    if (sysLv2FsUnlink(path) == 0 || sysLv2FsRmdir(path) == 0) {
+        return 0;
+    }
+    struct stat st;
+    const bool there = stat(path, &st) == 0;
+    errno = !there ? ENOENT : S_ISDIR(st.st_mode) ? ENOTEMPTY : EACCES;
+    return -1;
 }
