@@ -10,4 +10,4 @@ The renderer on the RSX, the packaging and the PS3 port's other changes were wri
 (licenses/GPL-3.0.txt). Source: https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports
 
 This is a fan project. It is not made, endorsed or supported by Activision, Sony or Traveller's Tales. Crash Bandicoot is
-(c) Activision. No game data is included.
+(c) Activision, and so are the logo and the picture the home menu shows. None of the disc's files are included.

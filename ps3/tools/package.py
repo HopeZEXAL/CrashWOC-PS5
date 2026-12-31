@@ -37,7 +37,7 @@ run("fself", elf, args.build / "crashwoc-nuworld.fake.self")
 sfo = ET.parse(tools / "sfo.xml")
 for value in sfo.getroot():
     text = {"APP_VER": args.version, "VERSION": args.version, "LICENSE": "CrashWOC-PS3 is free software under the GPL 3.0, made "
-            "with PSL1GHT. It is not by Sony, Activision or any of the game's makers, and holds nothing of the game.",
+            "with PSL1GHT. It is not by Sony, Activision or any of the game's makers, and holds none of the game's files. The game, its name and its art are Activision's.",
             # 480, 576, 720 and 1080 lines, 4:3 and 16:9; two-channel sound
             "RESOLUTION": "63", "SOUND_FORMAT": "1"}.get(value.get("name"))
     if text:
@@ -48,8 +48,7 @@ run("sfo", "--title", args.title, "--appid", args.id, "-f", xml, stage / "PARAM.
 
 title = args.source / "ps3/title"
 shutil.copy(title / "ICON0.PNG", stage)
-if (title / "PIC1.PNG").exists():
-    shutil.copy(title / "PIC1.PNG", stage)
+shutil.copy(title / "PIC1.PNG", stage)
 shutil.copy(title / "CREDITS.txt", usrdir)
 shutil.copy(args.source / "LICENSE", usrdir / "licenses/GPL-3.0.txt")
 shutil.copy(args.sdl / "LICENSE.txt", usrdir / "licenses/SDL3.txt")
