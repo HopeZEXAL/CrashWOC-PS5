@@ -1,7 +1,7 @@
 <h1 align="center">CrashWOC: NuWorld Ports</h1>
 
 <p align="center">
-  <i>Crash Bandicoot: The Wrath of Cortex</i> (PS2), running natively on PS5, PS Vita, PS TV and Nintendo Switch
+  <i>Crash Bandicoot: The Wrath of Cortex</i> (PS2), running natively on PS5, PS Vita/TV and Nintendo Switch
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@ emulators: the game's own code, rebuilt from the decompilation, runs directly on
 | | Runs on | Download | Setup and controls |
 |---|---|---|---|
 | **CrashWOC-PS5** | Jailbroken PS5 with ShadowMountPlus | [Releases](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/releases/latest) | [PS5 guide](ps5/README.md) |
-| **CrashWOC-Vita** | PS Vita and PS TV with HENkaku or Ensō | [Releases](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/releases?q=vita) | [Vita guide](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/blob/vita/vita/README.md) |
+| **CrashWOC-Vita** | PS Vita/TV with HENkaku or Ensō | [Releases](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/releases?q=vita) | [Vita guide](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/blob/vita/vita/README.md) |
 | **CrashWOC-Switch** | Nintendo Switch with Atmosphère | [Releases](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/releases?q=switch) | [Switch guide](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/blob/switch/switch/README.md) |
 
 The Switch version is an early build, so expect rough edges.
