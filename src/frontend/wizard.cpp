@@ -457,7 +457,7 @@ static NwWizardResult nw_wizard_welcome(void)
     ImGui::TextWrapped("L3 + R3 (both sticks in) opens N. Hanced Movement, saves and help.");
 
     nw_wizard_heading("Support");
-    ImGui::TextWrapped("Report bugs at %s, with nuworld.log from %s.", NW_CONSOLE_ISSUES, w->root);
+    ImGui::TextWrapped("Report bugs at %s, with nuworld.log from the crashwoc-nuworld folder.", NW_CONSOLE_ISSUES);
 #else
     ImGui::TextWrapped("F1 opens N. Hanced Movement, saves and help.");
 
