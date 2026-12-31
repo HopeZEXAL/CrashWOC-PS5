@@ -19,5 +19,6 @@ target_include_directories(SDL3-ps3 PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CU
 target_include_directories(SDL3-ps3 SYSTEM PUBLIC ${sdl}/include)
 target_compile_options(SDL3-ps3 PRIVATE -w -Werror=implicit-function-declaration -Werror=int-conversion)
 target_compile_definitions(SDL3-ps3 PRIVATE DLL_EXPORT= PUBLIC SDL_MAIN_HANDLED)
+set_source_files_properties(${sdl}/src/io/SDL_iostream.c PROPERTIES COMPILE_DEFINITIONS fopen=nw_ps3_fopen)
 target_link_libraries(SDL3-ps3 PUBLIC audio)
 add_library(SDL3::SDL3 ALIAS SDL3-ps3)

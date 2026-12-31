@@ -23,6 +23,7 @@
 #define HAVE_ABS 1
 #define HAVE_ATAN2F 1
 #define HAVE_ATOF 1
+#define HAVE_VSSCANF 1 /* SDL's own has no %n */
 #define HAVE_BCOPY 1
 #define HAVE_CALLOC 1
 #define HAVE_COSF 1

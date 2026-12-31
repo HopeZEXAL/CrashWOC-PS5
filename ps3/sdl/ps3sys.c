@@ -1,6 +1,8 @@
 /* What SDL3 needs of the PS3: lv2's threads, mutexes and semaphores, its clock, and libaudio. */
 #include "SDL_internal.h"
 
+#include <stdio.h>
+
 #include <audio/audio.h>
 #include <ppu-lv2.h>
 #include <sys/event_queue.h>
@@ -401,8 +403,9 @@ static void ps3_audio_quit(void)
 
 static bool ps3_audio_init(SDL_AudioDriverImpl *impl)
 {
-    if (audioInit() != 0) {
-        return false;
+    const s32 error = audioInit();
+    if (error != 0) {
+        return SDL_SetError("audioInit: 0x%x", (unsigned)error);
     }
     impl->OpenDevice = ps3_audio_open;
     impl->PlayDevice = ps3_audio_play;
@@ -416,3 +419,13 @@ static bool ps3_audio_init(SDL_AudioDriverImpl *impl)
 }
 
 AudioBootStrap PS2AUDIO_bootstrap = { "ps3", "PS3 libaudio", ps3_audio_init, false, false };
+
+/* What SDL_iostream.c opens files with: newlib's buffer of 1 KB would be a system call for every one. */
+FILE *nw_ps3_fopen(const char *path, const char *mode)
+{
+    FILE *f = fopen(path, mode);
+    if (f) {
+        setvbuf(f, NULL, _IOFBF, 32 * 1024);
+    }
+    return f;
+}

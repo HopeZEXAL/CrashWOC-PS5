@@ -54,6 +54,7 @@ static struct {
     uint32_t offset[NV_BUFFERS], shown_offset[2], depth;
     int back, front, kept, show;
     bool scaled, drawn, ready, full;
+    bool written; /* its own memory since the RSX last forgot what it had read of it */
     NvTexture picture;
 
     const rsxVertexProgram *vs[NV_VS_COUNT];
@@ -185,7 +186,7 @@ static void *nv_surface(uint32_t pitch, uint32_t height, int tile, bool depth, u
         return NULL;
     }
     int err = gcmSetTileInfo((uint8_t)tile, GCM_LOCATION_RSX, *offset, size, pitch,
-                             depth ? GCM_COMPMODE_Z32_SEPSTENCIL : GCM_COMPMODE_DISABLED, 0, depth ? 2 : 0);
+                             GCM_COMPMODE_DISABLED, 0, depth ? 2 : 0);
     err = err ? err : gcmBindTile((uint8_t)tile);
     if (err) {
         SDL_Log("tile %d: 0x%08x", tile, (unsigned)err);
@@ -312,6 +313,7 @@ static void *nv_local(uint32_t align, size_t size)
         g.full = true;
         nw_log_error(NW_LOG_GFX, "graphics memory is full (%u KB asked for; reported once)", (unsigned)(size >> 10));
     }
+    g.written = true;
     return mem;
 }
 
@@ -606,6 +608,13 @@ uint32_t nv_gpu_waited_us(void)
     return us;
 }
 
+static void nv_forget(void)
+{
+    g.written = false;
+    rsxInvalidateVertexCache(g.ctx);
+    rsxInvalidateTextureCache(g.ctx, GCM_INVALIDATE_TEXTURE);
+}
+
 void nv_gpu_begin(void)
 {
     /* The memory of the frame drawn NV_FRAMES ago must be the RSX's no more. */
@@ -636,8 +645,7 @@ void nv_gpu_begin(void)
     s.width = NV_WIDTH;
     s.height = NV_HEIGHT;
     rsxSetSurface(g.ctx, &s);
-    rsxInvalidateVertexCache(g.ctx);
-    rsxInvalidateTextureCache(g.ctx, GCM_INVALIDATE_TEXTURE);
+    nv_forget();
 
     static const float scale[4] = { NV_WIDTH * 0.5f, NV_HEIGHT * -0.5f, 0.5f, 0.0f };
     static const float offset[4] = { NV_WIDTH * 0.5f, NV_HEIGHT * 0.5f, 0.5f, 0.0f };
@@ -699,6 +707,9 @@ static void nv_sampler(uint8_t unit, const NvTexture *t, int sampler)
 
 static void nv_state(const NvState *s, int vs)
 {
+    if (g.written) {
+        nv_forget();
+    }
     int fx = s->blend && !s->twice && s->mode.as_colour ? NV_FX_ALPHA
              : s->fog == NV_FOG_NONE || !g.has_fog      ? NV_FX_NONE
              : g.dark                                   ? NV_FX_DARK
