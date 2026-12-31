@@ -444,3 +444,33 @@ int nw_ps3_remove(const char *path)
     errno = !there ? ENOENT : S_ISDIR(st.st_mode) ? ENOTEMPTY : EACCES;
     return -1;
 }
+
+static bool ps3_is(const char *path, mode_t type)
+{
+    struct stat st;
+    return stat(path, &st) == 0 && (st.st_mode & S_IFMT) == type;
+}
+
+/* And makes folders with: of one that is there the console says "is a directory", not "exists". */
+int nw_ps3_mkdir(const char *path, mode_t mode)
+{
+    if (ps3_is(path, S_IFDIR)) {
+        errno = EEXIST;
+        return -1;
+    }
+    return mkdir(path, mode);
+}
+
+/* And renames with: the console renames onto no file that is there. */
+int nw_ps3_rename(const char *from, const char *to)
+{
+    if (rename(from, to) == 0) {
+        return 0;
+    }
+    const int error = errno;
+    if (ps3_is(from, S_IFREG) && ps3_is(to, S_IFREG) && sysLv2FsUnlink(to) == 0) {
+        return rename(from, to);
+    }
+    errno = error;
+    return -1;
+}
