@@ -27,3 +27,12 @@
              old = plr->fire_action;
              if (plr->obj.target_yrot >= 0xE3A) {
                  action = 0x60;
+@@ -2673,7 +2673,7 @@ extern s32 SmokeyFinished;
+ extern struct gdeb_s GDeb[];
+ void PlayerHitBuggies(struct creature_s *c);
+ s32 ChaseActive(void);
+-void AddVariableShotDebrisEffect(s32 type, struct nuvec_s *pos, s32 count, s32 a, s32 b);
++void AddVariableShotDebrisEffect(s32 type, struct nuvec_s *pos, s32 count, s16 a, s16 b);
+ 
+ void MoveOFFROADER(struct creature_s *plr, struct nupad_s *pad) {
+     struct nuvec_s v;

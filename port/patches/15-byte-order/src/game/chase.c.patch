@@ -1,0 +1,11 @@
+--- a/src/game/chase.c
++++ b/src/game/chase.c
+@@ -93,7 +93,7 @@ extern s32 WipeCrates(s32 iRAIL0, s32 iALONG0, f32 fALONG0, s32 iRAIL1, s32 iALO
+                       f32 fALONG1, s32 destroy);
+ extern s32 WipeWumpa(RailPosition *rpos);
+ extern void AddVariableShotDebrisEffect(s32 type, struct nuvec_s *pos, s32 count,
+-                                        s32 a, s32 b);
++                                        s16 a, s16 b);
+ extern s32 CylinderCuboidOverlapXZ(struct nuvec_s *pos, struct obj_s *obj,
+                                    struct nuvec_s *p2, f32 radius);
+ extern s32 CylinderCylinderOverlapXZ(struct nuvec_s *p0, f32 r0, struct nuvec_s *p1, f32 r1);

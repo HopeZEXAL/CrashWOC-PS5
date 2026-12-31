@@ -1,0 +1,28 @@
+--- a/src/game/deb3.c
++++ b/src/game/deb3.c
+@@ -114,7 +114,7 @@ extern void GameSfx(s32 id, struct nuvec_s *pos);
+ extern void AddFiniteShotDebrisEffect(s32 *key, s32 effect, struct nuvec_s *pos,
+                                       s32 n);
+ extern s32 qrand(void);
+-extern void Draw3DCharacter(struct nuvec_s *pos, s32 xrot, s32 yrot, s32 z,
++extern void Draw3DCharacter(struct nuvec_s *pos, u16 xrot, u16 yrot, u16 z,
+                             struct CharacterModel *model, f32 scale, s32 action,
+                             f32 anim_time, s32 last);
+ 
+@@ -278,14 +278,14 @@ extern s32 dropfire;
+ extern s32 firedroppt;
+ 
+ extern void AddVariableShotDebrisEffect(s32 type, struct nuvec_s *pos,
+-                                        s32 count, s32 a, s32 b);
++                                        s32 count, s16 a, s16 b);
+ extern struct deb3_s *AddDeb3Ang(struct nuvec_s *pos, s32 db, s32 emit,
+                                  struct nuangvec_s *angle, s32 rotx, s32 roty);
+ extern f32 NuFsqrt(f32 x);
+ extern void NuBridgeOn(s32 on);
+ extern void FireBossWaterFire(s32 on);
+ extern s32 StartHGobjAnim(struct nuhspecial_s *sp);
+-extern void DebrisEmitterOrientation(s32 key, s32 a, s32 hdg);
++extern void DebrisEmitterOrientation(s32 key, s16 a, s16 hdg);
+ extern void PlayRandSFX(void);
+ extern void NuLightAddSpot(struct nuvec_s *pos, float size, unsigned int colour, int mode);
+ 

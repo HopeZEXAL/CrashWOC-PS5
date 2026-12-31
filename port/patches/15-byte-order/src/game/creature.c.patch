@@ -1,5 +1,23 @@
 --- a/src/game/creature.c
 +++ b/src/game/creature.c
+@@ -2836,7 +2836,7 @@ void ToggleVehicle(struct creature_s *c);
+ void ResetTubs(void);
+ u16 SeekRot(u16 a, u16 target, s32 rate);
+ void ObjectRotation(struct obj_s *obj, s32 mode, s32 vehicle);
+-s32 AddAward(s32 hub, s32 level, s32 bits);
++s32 AddAward(s32 hub, s32 level, u16 bits);
+ void AddGameDebris(s32 type, struct nuvec_s *pos);
+ f32 CrateTopBelow(struct nuvec_s *pos);
+ void MoveVehicle(struct creature_s *c, struct nupad_s *pad);
+@@ -2862,7 +2862,7 @@ void NuRndrAddWaterRipple(struct nuvec_s *pos, f32 size, f32 grow, s32 frames,
+                           u32 colour);
+ #endif
+ void AddVariableShotDebrisEffect(s32 type, struct nuvec_s *pos, s32 count,
+-                                 s32 a, s32 b);
++                                 s16 a, s16 b);
+ void LoseMask(struct obj_s *obj);
+ void KillGameObject(struct obj_s *obj, s32 anim);
+ void AddMaskFeathers(MaskInfo *mask);
 @@ -3689,7 +3689,7 @@ void MovePlayer(struct creature_s *c, struct nupad_s *pad)
                                      c->minfo->SPINRESETFRAMES) &&
                                 (c->jump == 0 || c->jump_hold == 0) &&

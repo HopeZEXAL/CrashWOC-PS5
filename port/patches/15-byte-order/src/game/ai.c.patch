@@ -11,3 +11,28 @@
  extern f32 temp_fALONG;                /* 0x00630abc */
  
  void LoadScreen(char *name);           /* 0x001cabf0 */
+@@ -79,7 +79,7 @@ s32 NuFileReadInt(void *f);                        /* 0x00102e48 */
+ s32 NuFileReadChar(void *f);                       /* 0x00102ec0 */
+ void NuFileWriteFloat(void *f, f32 v);             /* 0x00102f08 */
+ s32 NuFileWriteInt(void *f, s32 v);                /* 0x00102f30 */
+-void NuFileWriteChar(void *f, s32 v);              /* 0x00102fa8 */
++void NuFileWriteChar(void *f, s8 v);              /* 0x00102fa8 */
+ s32 qrand(void);
+ f32 NuFsqrt(f32 x);
+ f32 RatioAlongLine(struct nuvec_s *pos, struct nuvec_s *a, struct nuvec_s *b); /* 0x001f0730 */
+@@ -109,13 +109,13 @@ extern struct cammtx_s GameCam[];        /* 0x005864c8 */
+ extern struct nuvec_s v001;
+ void JudderGameCamera(struct cammtx_s *cam, f32 time, struct nuvec_s *pos);
+ void AddGameDebrisRot(s32 i, struct nuvec_s *pos, s32 n, u16 xrot, u16 yrot);
+-void Draw3DCharacter(struct nuvec_s *pos, s32 xrot, s32 yrot, s32 z,
++void Draw3DCharacter(struct nuvec_s *pos, u16 xrot, u16 yrot, u16 z,
+                      struct CharacterModel *model, f32 scale, s32 action,
+                      f32 anim_time, s32 last);
+ 
+ extern struct gdeb_s GDeb[170];        /* 0x0060dd00 */
+ void AddFiniteShotDebrisEffect(s32 *key, s32 effect, struct nuvec_s *pos, s32 n);
+-void DebrisEmitterOrientation(s32 key, s32 a, s32 hdg);
++void DebrisEmitterOrientation(s32 key, s16 a, s16 hdg);
+ 
+ void GameSfx(s32 id, struct nuvec_s *pos);
+ 

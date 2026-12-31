@@ -1,5 +1,14 @@
 --- a/src/game/jeep.c
 +++ b/src/game/jeep.c
+@@ -113,7 +113,7 @@ struct fireboss_s;
+ 
+ extern s32 DrawFireBoss(struct fireboss_s *fb);
+ extern void AddVariableShotDebrisEffect(s32 effect, struct nuvec_s *pos, s32 n,
+-                                        s32 xrot, s32 yrot);
++                                        s16 xrot, s16 yrot);
+ extern void DrawJeepRocks(void);
+ extern void DrawVehMasks(void);
+ extern void *app_fnt;
 @@ -1827,6 +1827,15 @@ inline u8 *LoadBuggyData(u8 *Dest, s32 Index) {
          fh = NuFileOpen(Name, 0);
          if (fh != 0) {

@@ -1,5 +1,14 @@
 --- a/src/game/game.c
 +++ b/src/game/game.c
+@@ -425,7 +425,7 @@ extern s32 gamesfx_pitch;
+ extern s32 plr_rebound;
+ extern s32 jonframe1;
+ extern void AddVariableShotDebrisEffect(s32 type, struct nuvec_s *pos, s32 count,
+-                                        s32 a, s32 b);
++                                        s16 a, s16 b);
+ extern void AddGameDebris(s32 i, struct nuvec_s *pos);
+ s32 qrand(void);
+ void NewCut(s32 i);
 @@ -6503,7 +6503,7 @@ void HubLevelSelect(struct obj_s *obj, s32 hub) {
      }
      /* level[-1] off a hub: the previous hub's sfx high byte, before hub 0 the padding after cortex_gameover_tab. */

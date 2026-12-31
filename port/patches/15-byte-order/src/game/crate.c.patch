@@ -1,0 +1,13 @@
+--- a/src/game/crate.c
++++ b/src/game/crate.c
+@@ -2163,8 +2163,8 @@ extern s32 Bonus;
+ extern s32 bonus_restart;
+ extern s32 cp_iRAIL;
+ extern s32 cp_iALONG;
+-extern u8 temp_iRAIL;
+-extern s16 temp_iALONG;
++extern NW_NARROW(u8, s32) temp_iRAIL;
++extern NW_NARROW(s16, s32) temp_iALONG;
+ extern f32 temp_fALONG;
+ extern u16 temp_xrot;
+ extern u16 temp_zrot;

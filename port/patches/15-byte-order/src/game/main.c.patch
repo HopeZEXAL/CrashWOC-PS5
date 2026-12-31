@@ -1,0 +1,13 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -243,8 +243,8 @@ extern s32 saveloadLoadIcon(char *name, void *buf);
+ extern void edppDestroyAllParticles(void);
+ extern void edppDestroyAllEffects(void);
+ extern s32 NuFileSize(char *name);
+-extern int edppLoadEffects(char *name, s32 a);
+-extern int edppMergeEffects(char *name, s32 a);
++extern int edppLoadEffects(char *name, s8 a);
++extern int edppMergeEffects(char *name, s8 a);
+ extern void InitGameDebris(void);
+ extern void edppRestartAllEffectsInLevel(void);
+ extern void edobjObjectReset(void);
