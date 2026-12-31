@@ -5,7 +5,7 @@
 
 #include "numath/numathtypes.h"
 
-#if defined(NW_NATIVE_FLOAT) && defined(__clang__)
+#if defined(NW_NATIVE_FLOAT) && defined(__clang__) && !defined(NW_VU0_SCALAR)
 #define NW_VU0_VECTOR 1
 typedef float nw_v4 __attribute__((vector_size(16)));
 

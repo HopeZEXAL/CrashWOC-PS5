@@ -1,0 +1,20 @@
+--- a/src/nu3d/nuanim.c
++++ b/src/nu3d/nuanim.c
+@@ -1777,7 +1777,7 @@ inline void NuAnimCurveWrite(int fh, struct nuanimcurve_s *curve) {
+     if (curve) {
+         NuFileWriteInt(fh, 1);
+         NuFileWriteInt(fh, curve->numkeys);
+-        NuFileWriteInt(fh, curve->mask.bits);
++        NuFileWriteInt(fh, NW_LE_BYTES(curve->mask.bits));
+         for (i = 0; i < curve->numkeys; i++) {
+             NuAnimKeyWrite(fh, &curve->animkeys[i]);
+         }
+@@ -1813,7 +1813,7 @@ struct nuanimcurve_s *NuAnimCurveRead(int fh) {
+     curve = 0;
+     if (NuFileReadInt(fh)) {
+         curve = NuAnimCurveCreate(NuFileReadInt(fh));
+-        curve->mask.bits = NuFileReadInt(fh);
++        curve->mask.bits = NW_LE_BYTES(NuFileReadInt(fh));
+         for (i = 0; i < curve->numkeys; i++) {
+             NuAnimKeyRead(fh, &curve->animkeys[i]);
+         }

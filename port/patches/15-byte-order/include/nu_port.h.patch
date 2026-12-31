@@ -1,6 +1,6 @@
 --- a/include/nu_port.h
 +++ b/include/nu_port.h
-@@ -264,4 +264,36 @@ float nw_menupaint_uv(int down, float at);
+@@ -264,4 +264,38 @@ float nw_menupaint_uv(int down, float at);
  #define NW_KEEP_FRAME()
  #endif
  
@@ -16,9 +16,11 @@
 +#if defined(NW_HOST) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 +#define NW_HOST_WORD(fields, word) (fields)
 +#define NW_LOW_BYTE(p) ((unsigned char *)(p) + 3)
++#define NW_LE_BYTES(word) ((int)__builtin_bswap32((unsigned int)(word))) /* a word whose bytes are read in the EE's order */
 +#else
 +#define NW_HOST_WORD(fields, word) (word)
 +#define NW_LOW_BYTE(p) ((unsigned char *)(p))
++#define NW_LE_BYTES(word) (word)
 +#endif
 +
 +/* A variable that retail's unit declares narrower than it is: the EE reads its low bytes. */

@@ -1,0 +1,11 @@
+--- a/src/nu3d/nugscn.c
++++ b/src/nu3d/nugscn.c
+@@ -1402,7 +1402,7 @@ void CvtNuIFFAnimationLibrary(int fh)
+                         curve = curveset->set[m];
+                         if (curve) {
+                             NuFileSetAddress(fhout, curve);
+-                            NuFileWriteInt(fhout, curve->mask.bits);
++                            NuFileWriteInt(fhout, NW_LE_BYTES(curve->mask.bits));
+                             NuFileWriteAddress(fhout, curve->animkeys);
+                             NuFileWriteInt(fhout, curve->numkeys);
+                             NuFileWriteInt(fhout, curve->flags);

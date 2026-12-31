@@ -1,5 +1,59 @@
 --- a/src/gamelib/edobj.c
 +++ b/src/gamelib/edobj.c
+@@ -867,7 +867,7 @@ void edobjConvertPathToAnim(int obj)
+             NuAnimCurveDestroy(OBJECT_CURVESET(obj)->set[0]);
+             OBJECT_CURVESET(obj)->set[0] = NuAnimCurveCreate(num);
+         }
+-        OBJECT_CURVESET(obj)->set[0]->mask.bits = mask;
++        OBJECT_CURVESET(obj)->set[0]->mask.bits = NW_LE_BYTES(mask);
+         for (i = 0; i < num; i++) {
+             key = &OBJECT_CURVESET(obj)->set[0]->animkeys[i];
+             key->time = 1.0f;
+@@ -915,7 +915,7 @@ void edobjConvertPathToAnim(int obj)
+             NuAnimCurveDestroy(OBJECT_CURVESET(obj)->set[1]);
+             OBJECT_CURVESET(obj)->set[1] = NuAnimCurveCreate(num);
+         }
+-        OBJECT_CURVESET(obj)->set[1]->mask.bits = mask;
++        OBJECT_CURVESET(obj)->set[1]->mask.bits = NW_LE_BYTES(mask);
+         for (i = 0; i < num; i++) {
+             key = &OBJECT_CURVESET(obj)->set[1]->animkeys[i];
+             key->time = 1.0f;
+@@ -963,7 +963,7 @@ void edobjConvertPathToAnim(int obj)
+             NuAnimCurveDestroy(OBJECT_CURVESET(obj)->set[2]);
+             OBJECT_CURVESET(obj)->set[2] = NuAnimCurveCreate(num);
+         }
+-        OBJECT_CURVESET(obj)->set[2]->mask.bits = mask;
++        OBJECT_CURVESET(obj)->set[2]->mask.bits = NW_LE_BYTES(mask);
+         for (i = 0; i < num; i++) {
+             key = &OBJECT_CURVESET(obj)->set[2]->animkeys[i];
+             key->time = 1.0f;
+@@ -1013,7 +1013,7 @@ void edobjConvertPathToAnim(int obj)
+             NuAnimCurveDestroy(OBJECT_CURVESET(obj)->set[3]);
+             OBJECT_CURVESET(obj)->set[3] = NuAnimCurveCreate(num);
+         }
+-        OBJECT_CURVESET(obj)->set[3]->mask.bits = mask;
++        OBJECT_CURVESET(obj)->set[3]->mask.bits = NW_LE_BYTES(mask);
+         for (i = 0; i < num; i++) {
+             key = &OBJECT_CURVESET(obj)->set[3]->animkeys[i];
+             key->time = 1.0f;
+@@ -1062,7 +1062,7 @@ void edobjConvertPathToAnim(int obj)
+             NuAnimCurveDestroy(OBJECT_CURVESET(obj)->set[4]);
+             OBJECT_CURVESET(obj)->set[4] = NuAnimCurveCreate(num);
+         }
+-        OBJECT_CURVESET(obj)->set[4]->mask.bits = mask;
++        OBJECT_CURVESET(obj)->set[4]->mask.bits = NW_LE_BYTES(mask);
+         for (i = 0; i < num; i++) {
+             key = &OBJECT_CURVESET(obj)->set[4]->animkeys[i];
+             key->time = 1.0f;
+@@ -1111,7 +1111,7 @@ void edobjConvertPathToAnim(int obj)
+             NuAnimCurveDestroy(OBJECT_CURVESET(obj)->set[5]);
+             OBJECT_CURVESET(obj)->set[5] = NuAnimCurveCreate(num);
+         }
+-        OBJECT_CURVESET(obj)->set[5]->mask.bits = mask;
++        OBJECT_CURVESET(obj)->set[5]->mask.bits = NW_LE_BYTES(mask);
+         for (i = 0; i < num; i++) {
+             key = &OBJECT_CURVESET(obj)->set[5]->animkeys[i];
+             key->time = 1.0f;
 @@ -1914,6 +1914,7 @@ int edobjFileLoadObjects(char *file)
                  ObjectPath[i].particle_rate[j] = EdFileReadInt();
                  ObjectPath[i].particle_switch[j] = EdFileReadInt();
