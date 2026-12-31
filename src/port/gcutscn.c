@@ -109,6 +109,9 @@ static struct nuanimdata2_s *nw_cut_anim2(NwCutLoad *ld, void *field)
                 const size_t keys = cd->key_ixs[nchunks - 1] + (size_t)__builtin_popcount(cd->mask[nchunks - 1].bits);
                 const size_t each = data->curveflags[i] == 3 ? sizeof(struct nuanimstepkey_s) : sizeof(struct nuanimkey2_s);
                 nw_le_once(ld->order, cd->keys, keys * each, 4);
+                if (data->curveflags[i] != 3 && keys && cd->keys[keys - 1].dtime != 0.0f) { /* and the one it runs to */
+                    nw_le_once(ld->order, cd->keys + keys, each, 4);
+                }
             }
         }
         data->curves[i].curvedata = cd;

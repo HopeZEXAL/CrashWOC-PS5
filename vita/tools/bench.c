@@ -15,6 +15,7 @@
 #endif
 
 #include "audio/nusound.h"
+#include "audio/spu2.h"
 #include "data/convert.h"
 #include "data/image.h"
 #include "gfx/packet.h"
@@ -226,10 +227,29 @@ static void stats(const NwPacket *p)
 static const char *shot;
 static SDL_Semaphore *drawn, *swapped;
 
+/* The level "boot": the game's own start, with START and X pressed in turn from BENCH_PRESS (frames) on. */
+static bool booting;
+
+static bool arrived(void)
+{
+    static int frame;
+    if (!booting) {
+        return nw_level_arrived();
+    }
+    const char *from = getenv("BENCH_PRESS");
+    NwPadInput in = { .lx = 128, .ly = 128, .rx = 128, .ry = 128 };
+    if (from && ++frame > atoi(from)) {
+        const int k = (frame - atoi(from)) % 80;
+        in.buttons = k < 4 ? NW_PAD_START : k >= 40 && k < 44 ? NW_PAD_CROSS : 0;
+    }
+    nw_pad_set(&in);
+    return true;
+}
+
 static void on_swap_draw(void)
 {
     static int left;
-    if (nw_level_arrived() && ++left == warmup + frames) {
+    if (arrived() && ++left == warmup + frames) {
         SDL_SetAtomicInt(&done, 1);
     }
     SDL_SignalSemaphore(swapped);
@@ -296,7 +316,7 @@ static void on_swap(void)
     static uint32_t cap;
     uint64_t now = SDL_GetTicksNS();
     const NwPacket *p = nw_packet_take();
-    if (nw_level_arrived()) {
+    if (arrived()) {
         int n = seen++ - warmup;
         state(n);
         if (n == 0) {
@@ -357,6 +377,18 @@ static int fail(const char *what)
     return 1;
 }
 
+/* BENCH_AUDIO=<file>: the SPU's sound, 16-bit little-endian stereo. */
+static FILE *audio_file;
+
+static void audio_out(void *user, const int16_t *frames, unsigned count)
+{
+    (void)user;
+    for (unsigned i = 0; i < count * 2; i++) {
+        fputc(frames[i] & 0xFF, audio_file);
+        fputc(frames[i] >> 8 & 0xFF, audio_file);
+    }
+}
+
 int main(int argc, char **argv)
 {
     static NwVfs vfs;
@@ -402,14 +434,18 @@ int main(int argc, char **argv)
     }
     nw_nusound_init(&vfs, nw_game_us);
     nw_nusound_set_hardware_speed(false);
+    if (getenv("BENCH_AUDIO") && (audio_file = fopen(getenv("BENCH_AUDIO"), "wb"))) {
+        nw_spu2_set_output(audio_out, NULL);
+    }
     if (getenv("BENCH_SOUND_THREAD") && !nw_nusound_start_thread()) {
         return fail("sound thread");
     }
     nw_ee_set_disc_loader(BGLoadLevel);
-    if (!nw_level_start(argv[2])) {
+    booting = SDL_strcmp(argv[2], "boot") == 0;
+    if (!booting && !nw_level_start(argv[2])) {
         return fail("level");
     }
-    if (!nw_pad_script_start(&vfs, "auto", nw_level_final(), hz) && !nw_pad_script_start(&vfs, "sweep", 0, hz)) {
+    if (!booting && !nw_pad_script_start(&vfs, "auto", nw_level_final(), hz) && !nw_pad_script_start(&vfs, "sweep", 0, hz)) {
         return fail("pad script");
     }
     nw_stub_set_continue(true);
@@ -451,6 +487,9 @@ int main(int argc, char **argv)
             return 1;
         }
         SDL_Delay(5);
+    }
+    if (audio_file) {
+        fflush(audio_file);
     }
     _exit(0);
 }
