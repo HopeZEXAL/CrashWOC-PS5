@@ -1,0 +1,41 @@
+--- a/src/gamelib/edanim.c
++++ b/src/gamelib/edanim.c
+@@ -84,6 +84,7 @@
+  *   0x001a6b40 edanimcbCancelSoundTypeMenu
+  */
+ 
++#include "nu_port.h"
+ #include "nu_libc.h"
+ 
+ #include "numath/numathtypes.h"
+@@ -1018,6 +1019,7 @@ int edanimFileLoad(char *filename)
+             AnimParams[i].particle_rate[j] = EdFileReadInt();
+             AnimParams[i].particle_switch[j] = EdFileReadInt();
+             EdFileRead(&AnimParams[i].particle_pos[j], 12);
++            NW_LE_FIX(&AnimParams[i].particle_pos[j], 12, 4);
+             if (version >= 3) {
+                 AnimParams[i].particle_rotz[j] = EdFileReadShort();
+                 AnimParams[i].particle_roty[j] = EdFileReadShort();
+@@ -1031,6 +1033,7 @@ int edanimFileLoad(char *filename)
+             EdFileReadInt();
+             EdFileReadInt();
+             EdFileRead(&pos, 12);
++            NW_LE_FIX(&pos, 12, 4);
+             if (version >= 3) {
+                 EdFileReadShort();
+                 EdFileReadShort();
+@@ -1049,12 +1052,14 @@ int edanimFileLoad(char *filename)
+                 AnimParams[i].sound_switch[j] = EdFileReadInt();
+                 AnimParams[i].sound_timing[j] = EdFileReadFloat();
+                 EdFileRead(&AnimParams[i].sound_pos[j], 12);
++                NW_LE_FIX(&AnimParams[i].sound_pos[j], 12, 4);
+             }
+             for (j = 0; j < skip; j++) {
+                 EdFileRead(skipname, 16);
+                 EdFileReadInt();
+                 EdFileReadFloat();
+                 EdFileRead(&pos, 12);
++                NW_LE_FIX(&pos, 12, 4);
+             }
+         }
+         AnimParams[i].bouncy_instance =
