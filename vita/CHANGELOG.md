@@ -2,7 +2,7 @@
 
 What goes into the next release's notes. Each fix or change is added here as it is made.
 
-## Next release
+## 0.46 (2026-12-30)
 
 ### 0.46
 
