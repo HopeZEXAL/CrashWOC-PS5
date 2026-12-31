@@ -21,6 +21,8 @@ extern s32 TimeTrial, Paused;
 extern u32 timetrial_frame;
 extern struct gtimer_s TimeTrialTimer;
 extern struct ldata_s *LDATA;
+extern struct game_s Game;
+extern s32 Level;
 extern struct objtab_s ObjTab[201];
 extern struct panelcount_s plr_crates;
 void MakeTimeI(s32 time, s32 hours, char *txt);
@@ -54,9 +56,15 @@ static void nw_freeze_timer(void)
 #define NW_RELIC_TARGET_POP 0.5f    /* how much larger it is then */
 #define NW_RELIC_TARGET_UNDER 0.27f /* the count's height: a new start can still show it for a moment */
 
-/* The object of the best relic (1 platinum, 2 gold, 3 sapphire) that a time trial's time is still good for, 0 none. */
-static int nw_relic_target(const u32 times[3], u32 time)
+#define NW_RELIC_TARGET_OWN 4
+
+/* What a time trial's time is still good for: a new record under platinum's time, the object of the best relic (1 platinum,
+ * 2 gold, 3 sapphire), 0 nothing. */
+static int nw_relic_target(const u32 times[3], u32 own, u32 time)
 {
+    if (own && own < times[2] && time < own) {
+        return NW_RELIC_TARGET_OWN;
+    }
     for (int i = 2; i >= 0; i--) {
         if (time < times[i]) {
             return 3 - i;
@@ -77,7 +85,8 @@ static void nw_relic_target_draw(void)
         last = 0;
         return;
     }
-    int relic = nw_relic_target(LDATA->time, TimeTrialTimer.itime);
+    const struct time_s *own = &Game.level[Level].time[0];
+    int relic = nw_relic_target(LDATA->time, own->itime, TimeTrialTimer.itime);
     if (relic != last) {
         since = last ? timetrial_frame : 0; /* the first is not a change */
         last = relic;
@@ -86,19 +95,24 @@ static void nw_relic_target_draw(void)
         return;
     }
     NW_DEVIATION(relic_target);
-    u32 time = LDATA->time[3 - relic];
+    const bool record = relic == NW_RELIC_TARGET_OWN;
+    u32 time = record ? own->itime : LDATA->time[3 - relic];
     /* itime: 300 a second */
     if (TimeTrialWait <= 0.0f && (float)(time - TimeTrialTimer.itime) < NW_RELIC_TARGET_WARNS * 300.0f &&
         timetrial_frame % (u32)NW_HZ(12, 14) < (u32)NW_HZ(5, 6)) {
         return;
     }
-    char digits[16], text[24];
+    char digits[16], text[48];
     MakeTimeI((s32)time, 0, digits);
-    SDL_snprintf(text, sizeof(text), "  %c %s", ObjTab[relic].font3d_letter, digits);
+    if (record) {
+        SDL_snprintf(text, sizeof(text), "%s %s", nw_names_time_text(own), digits);
+    } else {
+        SDL_snprintf(text, sizeof(text), "  %c %s", ObjTab[relic].font3d_letter, digits);
+    }
     float left = since ? 1.0f - (float)(timetrial_frame - since) / (NW_RELIC_TARGET_POPS * second) : 0.0f;
     float size = TT_SCALE * (1.0f + NW_RELIC_TARGET_POP * SDL_max(left, 0.0f));
     float y = NW_RELIC_TARGET_Y - NW_RELIC_TARGET_UNDER * SDL_min((float)plr_crates.frame / (float)NW_HZ(25, 30), 1.0f);
-    Text3D(text, NW_RELIC_TARGET_X, y, 1.0f, size, size, size, 0, 0);
+    Text3D(text, NW_RELIC_TARGET_X, y, 1.0f, size, size, size, 0, record ? 4 : 0);
 }
 
 void DrawGameMessage(char *txt, s32 message_frame, float ys)

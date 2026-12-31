@@ -9,6 +9,7 @@
     X(NW_TEXT_GAME(restart_trial), NW_PAUSE_IN_TRIAL, NW_SCREEN_NONE, 0, NW_ACT_RESTART) \
     X(NW_TEXT_GAME(resume), NW_PAUSE_ALWAYS, NW_SCREEN_NONE, 0, NW_ACT_RESUME) \
     X(NW_TEXT_GAME(options), NW_PAUSE_ALWAYS, NW_SCREEN_OPTIONS, 0, NW_ACT_NONE) \
+    X(NW_TEXT_WORD(RESTART_LEVEL), NW_PAUSE_CAN_RESTART, NW_SCREEN_QUESTION, NW_ASK_RESTART, NW_ACT_RESTART_LEVEL) \
     X(NW_TEXT_WORD(LEVEL_SELECT), NW_PAUSE_ALWAYS, NW_SCREEN_LEVELS, 0, NW_ACT_NONE) \
     X(NW_TEXT_GAME(warp_room), NW_PAUSE_IN_LEVEL, NW_SCREEN_QUESTION, NW_ASK_WARP_ROOM, NW_ACT_WARP_ROOM) \
     X(NW_TEXT_GAME(quit), NW_PAUSE_IN_HUB, NW_SCREEN_QUESTION, NW_ASK_TITLE, NW_ACT_TITLE) \
@@ -70,6 +71,7 @@ bool nw_pause_shown(const NwPauseRow *row, const NwMenuIn *in)
     switch (row->when) {
     case NW_PAUSE_IN_TRIAL: return in->time_trial;
     case NW_PAUSE_IN_LEVEL: return !in->in_hub;
+    case NW_PAUSE_CAN_RESTART: return in->can_restart && !in->in_hub && !in->time_trial; /* a trial has its own */
     case NW_PAUSE_IN_HUB: return in->in_hub;
     case NW_PAUSE_TO_DESKTOP: return in->desktop != NULL;
     default: return true;
