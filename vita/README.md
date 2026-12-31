@@ -1,20 +1,20 @@
 # CrashWOC-Vita
 
-*Crash Bandicoot: The Wrath of Cortex* (PS2) as a native PS Vita title: [CrashWOC-PS5](../README.md) and
+*Crash Bandicoot: The Wrath of Cortex* (PS2) as a native PS Vita title: one of the [CrashWOC: NuWorld Ports](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports), built on
 [CrashWOC: NuWorld](https://github.com/denzi-gh/crashwoc-nuworld), with a renderer of its own for the Vita's GPU. The
 campaign has been played to the end on it; not everything on the way to 106% has, so expect a few rough edges.
 
 > **Made with AI.** Nearly all of the Vita code was written by Claude (Anthropic's AI model).
 > [HopeZEXAL](https://github.com/HopeZEXAL) directed it and tested it on a real Vita.
 
-**No game data is included.** You need a disc image of your own copy (the discs in the [main README](../README.md)).
+**No game data is included.** You need a disc image of your own copy (these [discs](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports#getting-started) work).
 
 ## Installing
 
 You need a Vita or PS TV that runs homebrew (HENkaku or Ensō, with unsafe homebrew enabled) and `libshacccg.suprx` in `ur0:data/`
 (the ShaRKF00D app installs it).
 
-1. Install the `.vpk` from [Releases](../../../releases) with VitaShell.
+1. Install the `.vpk` from [Releases](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/releases?q=vita) with VitaShell.
 2. Put the disc image (`.iso`, or `.bin` with its `.cue`) in `ux0:data/crashwoc-nuworld/import/`.
 3. Start it. The first start imports the disc (about 450 MB) and prepares the graphics; both happen once. It then
    asks whether to delete the disc image, which the game no longer needs.
