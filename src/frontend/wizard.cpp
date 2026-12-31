@@ -1,4 +1,5 @@
 #include "frontend/wizard.h"
+#include "console.h"
 
 #include <float.h>
 
@@ -456,7 +457,7 @@ static NwWizardResult nw_wizard_welcome(void)
     ImGui::TextWrapped("L3 + R3 (both sticks in) opens N. Hanced Movement, saves and help.");
 
     nw_wizard_heading("Support");
-    ImGui::TextWrapped("Report bugs at github.com/HopeZEXAL/CrashWOC-PS5 (Issues).");
+    ImGui::TextWrapped("Report bugs at %s, with nuworld.log from %s.", NW_CONSOLE_ISSUES, w->root);
 #else
     ImGui::TextWrapped("F1 opens N. Hanced Movement, saves and help.");
 

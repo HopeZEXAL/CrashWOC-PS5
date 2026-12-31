@@ -17,6 +17,6 @@
 #endif
 
 /* Bug reports for the console ports, all kept in one repository */
-#define NW_CONSOLE_ISSUES "github.com/HopeZEXAL/CrashWOC-PS5/issues"
+#define NW_CONSOLE_ISSUES "github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/issues"
 
 #endif
