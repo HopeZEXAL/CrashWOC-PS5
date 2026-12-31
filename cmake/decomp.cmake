@@ -12,6 +12,8 @@ endif()
 set(nw_python ${Python3_EXECUTABLE})
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
   set(nw_python ${CMAKE_COMMAND} -E env NUWORLD_HOST=arm32 ${Python3_EXECUTABLE})
+elseif(CMAKE_C_BYTE_ORDER STREQUAL "BIG_ENDIAN")
+  set(nw_python ${CMAKE_COMMAND} -E env NUWORLD_HOST=ppc64 ${Python3_EXECUTABLE})
 endif()
 set(nw_tools ${CMAKE_CURRENT_SOURCE_DIR}/tools)
 set(nw_gen ${CMAKE_CURRENT_BINARY_DIR}/gen)
@@ -122,14 +124,23 @@ set(nw_decomp_flags
   -std=gnu11 -fgnu89-inline -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -ffp-contract=off
   -fsigned-char -DNW_HOST
   -Werror=implicit-function-declaration -Werror=implicit-int -Werror=int-conversion -Werror=pointer-to-int-cast
-  -Werror=int-to-pointer-cast -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types
-  -Werror=return-type)
+  -Werror=int-to-pointer-cast -Werror=incompatible-pointer-types -Werror=return-type)
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+  list(APPEND nw_decomp_flags -Werror=incompatible-function-pointer-types)
+endif()
 
-if(NUWORLD_NATIVE_FLOAT)
+if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+  if(NOT NUWORLD_NATIVE_FLOAT)
+    message(FATAL_ERROR "GCC needs -DNUWORLD_NATIVE_FLOAT=ON")
+  endif()
+  set(nw_softdouble ${Python3_EXECUTABLE} ${nw_tools}/softdouble.py --gcc)
+elseif(NUWORLD_NATIVE_FLOAT)
   set(nw_softdouble ${Python3_EXECUTABLE} ${nw_tools}/softdouble.py --native-float)
 else()
   set(nw_softdouble ${Python3_EXECUTABLE} ${nw_tools}/softdouble.py)
-  list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap)
+  if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+    list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap)
+  endif()
 endif()
 # The decomp's libm, not values clang folds with the build machine's libm (glibc and UCRT differ).
 foreach(fn sin cos tan asin acos atan atan2 exp log log10 pow fmod)
@@ -159,7 +170,7 @@ target_link_libraries(nuworld_data PUBLIC nuworld_port)
 set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.c src/gfx/nurndr.c src/gfx/nustream.c
   src/gfx/numtl.c src/gfx/nutex.c src/gfx/nuwater.c src/gfx/ps2txtr.c src/gfx/ptl.c src/hle/asmmem.c src/hle/asmstrm.c
   src/hle/eefloat.c src/hle/nuanim.c src/hle/nucamvu0.c src/hle/numath.c src/hle/numtxvu0.c src/hle/nuplnvu0.c
-  src/hle/nuvecvu0.c src/port/fptrap.c src/port/game.c src/port/gcutscn.c src/port/heap.c src/port/nuanim.c
+  src/hle/nuvecvu0.c src/port/fptrap.c src/port/le.c src/port/game.c src/port/gcutscn.c src/port/heap.c src/port/nuanim.c
   src/port/hz.c src/port/nudat.c src/port/nuerror.c src/port/nugscn.c src/port/rev.c
   src/port/nuhgobj.c src/port/level.c src/port/options.c src/port/padscript.c src/port/presence.c
   src/port/capture.c src/port/disc.c src/port/dump.c src/port/ps2video.c src/port/saves.c src/port/scene.c src/port/shadcom.c

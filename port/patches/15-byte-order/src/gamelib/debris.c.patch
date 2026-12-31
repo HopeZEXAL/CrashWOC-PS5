@@ -1,0 +1,44 @@
+--- a/src/gamelib/debris.c
++++ b/src/gamelib/debris.c
+@@ -849,6 +849,7 @@ struct numtl_s *CreateAlphaBlendTexture256(char *file, s32 blend, s32 alphamode)
+     tex.height = 256;
+     tex.mmcnt = 0;
+     tex.bits = pixels;
++    NW_LE_FIX(pixels, 0x20000, 2);
+     dst = pixels + 0x10000;
+     src = (u16 *)pixels + 0x10000;
+     for (i = 0; i < 0x10000; i++) {
+@@ -918,13 +919,13 @@ void SplashEffect(struct debdma_s *dma) {
+                  + NuTrigTable[(u16)((i << 9) + 0x4000)] * 75.0f;
+         tri->v1x.coord = NuTrigTable[(u16)(i << 9)] * 150.0f * 640.0f * 0.00390625f;
+         tri->v1y.coord = NuTrigTable[(u16)((i << 9) + 0x4000)] * -150.0f;
+-        tri->v0x.colour = 0x1E;
+-        tri->v0y.colour = 0x20;
+-        tri->v1x.colour = 0x30;
++        *NW_LOW_BYTE(&tri->v0x) = 0x1E;
++        *NW_LOW_BYTE(&tri->v0y) = 0x20;
++        *NW_LOW_BYTE(&tri->v1x) = 0x30;
+         if (i < 41) {
+-            tri->v1y.colour = 0x30;
++            *NW_LOW_BYTE(&tri->v1y) = 0x30;
+         } else {
+-            tri->v1y.colour = (64 - i) * 2;
++            *NW_LOW_BYTE(&tri->v1y) = (64 - i) * 2;
+         }
+         tri++;
+     }
+@@ -956,10 +957,10 @@ void SplashBodyEffect(struct debdma_s *dma) {
+         tri->v2y = (f32)size * NuTrigTable[0x4000] + (f32)size * NuTrigTable[0x8000];
+         tri->v1x.coord = (f32)(size * 2) * NuTrigTable[0x4000] * 640.0f * 0.00390625f;
+         tri->v1y.coord = (f32)(-size * 2) * NuTrigTable[0x8000];
+-        tri->v0x.colour = 0x1E;
+-        tri->v0y.colour = 0x20;
+-        tri->v1x.colour = 0x30;
+-        tri->v1y.colour = (64 - i) * 80 / 64;
++        *NW_LOW_BYTE(&tri->v0x) = 0x1E;
++        *NW_LOW_BYTE(&tri->v0y) = 0x20;
++        *NW_LOW_BYTE(&tri->v1x) = 0x30;
++        *NW_LOW_BYTE(&tri->v1y) = (64 - i) * 80 / 64;
+     }
+ }
+ 

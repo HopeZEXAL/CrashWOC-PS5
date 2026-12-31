@@ -1,0 +1,20 @@
+--- a/src/game/creature.c
++++ b/src/game/creature.c
+@@ -3689,7 +3689,7 @@ void MovePlayer(struct creature_s *c, struct nupad_s *pad)
+                                     c->minfo->SPINRESETFRAMES) &&
+                                (c->jump == 0 || c->jump_hold == 0) &&
+                                (veh != 0x44 ||
+-                                (*(u32 *)&c->fire_action & 0xFFFF0000) == 0)) {
++                                NW_HOST_WORD(c->fire | c->tap, *(u32 *)&c->fire_action & 0xFFFF0000) == 0)) {
+                         if (NuFabs(in.x) > 0.0f || NuFabs(in.z) > 0.0f) {
+                             c->obj.thdg = NuAtan2D(in.x, in.z);
+                         }
+@@ -3727,7 +3727,7 @@ void MovePlayer(struct creature_s *c, struct nupad_s *pad)
+                 } else if (c->slam_wait != 0 || c->target != 0 ||
+                            (c->jump != 0 && c->jump_hold != 0) ||
+                            (veh == 0x44 &&
+-                            (*(u32 *)&c->fire_action & 0xFFFF0000) != 0)) {
++                            NW_HOST_WORD(c->fire | c->tap, *(u32 *)&c->fire_action & 0xFFFF0000) != 0)) {
+                     spd = 0.0f;
+                 } else if (c->slam != 0 && c->slam < 3 && c->obj.ground == 0) {
+                     spd = spd * 0.1f;

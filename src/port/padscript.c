@@ -8,6 +8,7 @@
 #include "nups2/ps2ctl.h"
 #include "port/level.h"
 #include "shim/shim.h"
+#include "port/le.h"
 
 #define NW_PAD_SCRIPT_STEPS 1024
 #define NW_PAD_REC_HEADER 0x10 /* struct nupadrec_s before data[] */
@@ -176,7 +177,7 @@ bool nw_pad_script_recording(const uint8_t *data, size_t size)
         return SDL_SetError("pad recording of %zu bytes", size);
     }
     int32_t nframes;
-    SDL_memcpy(&nframes, data + 8, sizeof(nframes));
+    nframes = (int32_t)nw_le_rd32(data + 8);
     size_t have = (size - NW_PAD_REC_HEADER) / sizeof(struct nupadframe_s);
     if (nframes < 0 || (size_t)nframes > have) {
         return SDL_SetError("pad recording of %d frames in %zu bytes", nframes, size);

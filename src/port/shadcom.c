@@ -9,6 +9,7 @@
 #include "gfx/rndr.h"
 #include "nw_convert.h"
 #include "port/heap.h"
+#include "port/le.h"
 
 #define shadcom_srcfile ".\\shadcom.c"
 #define NW_SHD_TEX 0x10 /* the native texture after an entry's header */
@@ -36,12 +37,10 @@ static _Noreturn void nw_shd_bad(const NwShdLoad *ld, const char *what, size_t o
 
 static int32_t nw_shd_i32(const NwShdLoad *ld, size_t off)
 {
-    int32_t v;
     if (off > ld->size - 4) {
         nw_shd_bad(ld, "table", off);
     }
-    memcpy(&v, ld->base + off, 4);
-    return v;
+    return (int32_t)nw_le_rd32(ld->base + off);
 }
 
 struct shaddata_s *ShadDataLoad(char *file, union variptr_u *buffer)
@@ -59,7 +58,7 @@ struct shaddata_s *ShadDataLoad(char *file, union variptr_u *buffer)
     NwShdLoad ld = { .base = buffer->charptr, .size = (size_t)size, .file = file };
     buffer->u8 += size;
     int16_t count;
-    if (ld.size < 4 || (memcpy(&count, ld.base, 2), count < 0) || (ld.size - 4) / 8 < (size_t)count) {
+    if (ld.size < 4 || (count = (int16_t)nw_le_rd16(ld.base), count < 0) || (ld.size - 4) / 8 < (size_t)count) {
         nw_shd_bad(&ld, "table", 0);
     }
     /* The material block retail zeroes and never uses: its mtls != 0 test is inverted. */
@@ -82,9 +81,9 @@ struct shaddata_s *ShadDataLoad(char *file, union variptr_u *buffer)
             nw_shd_bad(&ld, "name", (size_t)name);
         }
         struct shadentry_s *entry = nw_heap_side_at(side, sizeof(*entry), _Alignof(struct shadentry_s), ld.base + at);
-        memcpy(&entry->xframes, ld.base + at, 2);
-        memcpy(&entry->yframes, ld.base + at + 2, 2);
-        memcpy(&entry->pad04, ld.base + at + 4, 4);
+        nw_le_copy(&entry->xframes, ld.base + at, 2, 2);
+        nw_le_copy(&entry->yframes, ld.base + at + 2, 2, 2);
+        nw_le_copy(&entry->pad04, ld.base + at + 4, 4, 4);
         entry->tid = NuTexCreateNative(ld.base + at + NW_SHD_TEX);
         if (entry->tid != 0) {
             entry->mtl = NuMtlCreate(1);

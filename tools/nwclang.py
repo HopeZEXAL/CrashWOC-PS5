@@ -30,6 +30,8 @@ SYSROOT = {
     "math.h": "",
 }
 ARM32 = os.environ.get("NUWORLD_HOST") == "arm32"
+# A big-endian 64-bit host: x86_64's layout but for the order in a number (src/port/le.h).
+BIG = os.environ.get("NUWORLD_HOST") == "ppc64"
 POINTER = 4 if ARM32 else 8
 COMMON_FLAGS = ["-x", "c", "-std=gnu11", "-fgnu89-inline", "-fsigned-char", "-nostdinc",
                 "-ferror-limit=0", "-w"]

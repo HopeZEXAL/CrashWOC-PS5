@@ -1,0 +1,44 @@
+--- a/src/nu3d/nutex.c
++++ b/src/nu3d/nutex.c
+@@ -52,6 +52,7 @@
+  */
+ 
+ #include "nu_libc.h"
++#include "nu_port.h"
+ #include "nu_types.h"
+ 
+ #include "nu3d/numtl.h"
+@@ -296,6 +297,7 @@ struct nutex_s *NuTexReadBitmapMMEx(char *name, int mipmaps, union variptr_u *bu
+             pos = NuFilePos(fh);
+             NuFileRead(fh, &file.type, 14);
+             NuFileRead(fh, &info, sizeof(BmpInfoHeader));
++            NW_BMP_FIX(&file, &info);
+             switch (info.bitcount) {
+             case 32:
+                 spec->type = 3;
+@@ -437,6 +439,7 @@ struct nutex_s *NuTexReadBitmapMem(u8 *mem) {
+         memcpy(&file.type, src, 14);
+         src += 14;
+         memcpy(&info, src, sizeof(BmpInfoHeader));
++        NW_BMP_FIX(&file, &info);
+         src += sizeof(BmpInfoHeader);
+         switch (info.bitcount) {
+         case 32:
+@@ -1081,7 +1084,7 @@ void NuTexDestroy(int tex) {
+ short NuTexRef(int tex) {
+     tex--;
+     if (tex >= 0) {
+-        return ++tinfo[tex].refcount;
++        return ++tinfo[tex].NW_REFCOUNT;
+     }
+     return 0;
+ }
+@@ -1090,7 +1093,7 @@ short NuTexRef(int tex) {
+ short NuTexUnRef(int tex) {
+     tex--;
+     if (tex >= 0) {
+-        return --tinfo[tex].refcount;
++        return --tinfo[tex].NW_REFCOUNT;
+     }
+     return 0;
+ }

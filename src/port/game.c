@@ -10,7 +10,7 @@
 #include "platform/log.h"
 #include "port/fptrap.h"
 #include "port/ps2video.h"
-#ifdef __arm__
+#if defined(__arm__) || defined(__powerpc__)
 #include "hle/fpscr.h"
 #endif
 
@@ -81,7 +81,7 @@ void nw_game_host_enter(void)
 #if defined(__x86_64__) || defined(_M_X64)
     /* The EE FPU rounds toward zero and has no denormals (FTZ, DAZ); doubles: tools/softdouble.py. */
     _mm_setcsr(_mm_getcsr() | 0xE040);
-#elif defined(__arm__)
+#elif defined(__arm__) || defined(__powerpc__)
     nw_fpscr_set(NW_FPSCR_EE);
 #endif
     nw_fp_traps_enter();

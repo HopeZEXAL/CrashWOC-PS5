@@ -1,0 +1,48 @@
+--- a/src/nu3d/nufont.c
++++ b/src/nu3d/nufont.c
+@@ -23,6 +23,7 @@
+  */
+ 
+ #include "nu_libc.h"
++#include "nu_port.h"
+ #include "nu_stdarg.h"
+ #include "nu_types.h"
+ 
+@@ -92,6 +93,21 @@ static s32 crsr_y = 0x8000;
+ struct nufont_s *system_font = 0;
+ s32 no_default_font = 0;
+ 
++/* The words before the map, then each character's four coordinates. */
++#ifdef NW_BIG_ENDIAN_HOST
++static void nw_font_fix(char *font, s32 size)
++{
++    s32 at = 0x120;
++    NW_LE_FIX(font, 0x20, 4);
++    for (; at + 0x14 <= size; at += 0x14) {
++        NW_LE_FIX(font + at, 0x10, 4);
++    }
++}
++#define NW_FONT_FIX(font, size) nw_font_fix((char *)(font), (size))
++#else
++#define NW_FONT_FIX(font, size)
++#endif
++
+ #define nufont_srcfile "..\\nu2crash.ps2\\nu3d\\nufont.c"
+ 
+ 
+@@ -113,6 +129,7 @@ struct nufont_s *NuFntLoad(char *name)
+             handle = NuFileOpen(path, 0);
+             if (handle != 0) {
+                 NuFileRead(handle, font, size);
++                NW_FONT_FIX(font, size);
+                 NuFileClose(handle);
+             }
+             sprintf(path, "%s.bmp", name);
+@@ -165,6 +182,7 @@ struct nufont_s *NuFntLoadMem(void *fntdata, s32 size, void *bmpdata)
+     font = NuMemAllocFn(size, nufont_srcfile, 0x86);
+     if (font != 0) {
+         memcpy(font, fntdata, size);
++        NW_FONT_FIX(font, size);
+         bmp = NuTexReadBitmapMem(bmpdata);
+         if (bmp != 0) {
+             tid = NuTexCreate(bmp);

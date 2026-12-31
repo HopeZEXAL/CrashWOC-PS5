@@ -1,0 +1,25 @@
+--- a/include/gamelib/terrain.h
++++ b/include/gamelib/terrain.h
+@@ -2,6 +2,7 @@
+ #define GAMELIB_TERRAIN_H
+ 
+ #include "nu_types.h"
++#include "nu_port.h"
+ #include "numath/numathtypes.h"
+ 
+ /* Terrain collision structures (offsets verified against retail asm). */
+@@ -40,8 +41,14 @@ typedef struct {
+ typedef union {
+     u32 all;
+     struct {
++#ifdef NW_BIG_ENDIAN_HOST
++        u32 unused : 30;
++        u32 hit : 1;
++        u32 rotate : 1;
++#else
+         u32 rotate : 1;
+         u32 hit : 1;
++#endif
+     } bit;
+ } PlatStatusType;
+ 

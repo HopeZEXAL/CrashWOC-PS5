@@ -14,14 +14,20 @@
     type r = (expr); \
     _mm_setcsr(csr); \
     return r
-#elif defined(__arm__)
+#elif defined(__arm__) || defined(__powerpc__)
 #include "hle/fpscr.h"
+
+#ifdef __powerpc__
+#define NW_FP_REG(r) "+f"(r)
+#else
+#define NW_FP_REG(r) "+w"(r)
+#endif
 
 #define NW_NEAREST(type, expr) \
     uint32_t fpscr = nw_fpscr_get(); \
     nw_fpscr_set(0); \
     type r = (expr); \
-    __asm__ volatile("" : "+w"(r)); \
+    __asm__ volatile("" : NW_FP_REG(r)); \
     nw_fpscr_set(fpscr); \
     return r
 #else

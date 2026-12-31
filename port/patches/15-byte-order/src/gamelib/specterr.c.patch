@@ -1,0 +1,10 @@
+--- a/src/gamelib/specterr.c
++++ b/src/gamelib/specterr.c
+@@ -9,6 +9,7 @@
+  */
+ 
+ #include "nu_libc.h"
++#include "nu_port.h"
+ #include "nu_types.h"
+ 
+ #include "nucore/nuerror.h"

@@ -1,0 +1,71 @@
+--- a/src/gamelib/edobj.c
++++ b/src/gamelib/edobj.c
+@@ -1914,6 +1914,7 @@ int edobjFileLoadObjects(char *file)
+                 ObjectPath[i].particle_rate[j] = EdFileReadInt();
+                 ObjectPath[i].particle_switch[j] = EdFileReadInt();
+                 EdFileRead(&ObjectPath[i].particle_pos[j], 12);
++                NW_LE_FIX(&ObjectPath[i].particle_pos[j], 12, 4);
+                 if (version >= 13) {
+                     ObjectPath[i].particle_rotz[j] = EdFileReadShort();
+                     ObjectPath[i].particle_roty[j] = EdFileReadShort();
+@@ -1927,6 +1928,7 @@ int edobjFileLoadObjects(char *file)
+                 EdFileReadInt();
+                 EdFileReadInt();
+                 EdFileRead(&dummyvec, 12);
++                NW_LE_FIX(&dummyvec, 12, 4);
+                 if (version >= 13) {
+                     EdFileReadShort();
+                     EdFileReadShort();
+@@ -1954,9 +1956,11 @@ int edobjFileLoadObjects(char *file)
+         ObjectPath[i].total_time = 0;
+         for (j = 0; j < ObjectPath[i].num_waypoints; j++) {
+             EdFileRead(&ObjectPath[i].waypoints[j], 12);
++            NW_LE_FIX(&ObjectPath[i].waypoints[j], 12, 4);
+             ObjectPath[i].waypoint_speed[j] = EdFileReadFloat();
+             if (version >= 3) {
+                 EdFileRead(&ObjectPath[i].waypoint_rot[j], 12);
++                NW_LE_FIX(&ObjectPath[i].waypoint_rot[j], 12, 4);
+             } else {
+                 memset(&ObjectPath[i].waypoint_rot[j], 0, 12);
+             }
+@@ -1971,9 +1975,11 @@ int edobjFileLoadObjects(char *file)
+         }
+         for (j = 0; j < dummyreads; j++) {
+             EdFileRead(&dummyvec, 12);
++            NW_LE_FIX(&dummyvec, 12, 4);
+             EdFileReadFloat();
+             if (version >= 3) {
+                 EdFileRead(&dummyvec, 12);
++                NW_LE_FIX(&dummyvec, 12, 4);
+             }
+             if (version >= 4) {
+                 EdFileReadInt();
+@@ -1992,12 +1998,14 @@ int edobjFileLoadObjects(char *file)
+                 ObjectPath[i].sound_type[j] = EdFileReadInt();
+                 ObjectPath[i].sound_timing[j] = EdFileReadFloat();
+                 EdFileRead(&ObjectPath[i].sound_pos[j], 12);
++                NW_LE_FIX(&ObjectPath[i].sound_pos[j], 12, 4);
+             }
+             for (j = 0; j < dummyreads; j++) {
+                 EdFileRead(dummyname, 16);
+                 EdFileReadInt();
+                 EdFileReadFloat();
+                 EdFileRead(&dummyvec, 12);
++                NW_LE_FIX(&dummyvec, 12, 4);
+             }
+         } else if (version == 10) {
+             for (j = 0; j < ObjectPath[i].num_sounds; j++) {
+@@ -2005,11 +2013,13 @@ int edobjFileLoadObjects(char *file)
+                 ObjectPath[i].sound_type[j] = 1;
+                 ObjectPath[i].sound_timing[j] = EdFileReadFloat();
+                 EdFileRead(&ObjectPath[i].sound_pos[j], 12);
++                NW_LE_FIX(&ObjectPath[i].sound_pos[j], 12, 4);
+             }
+             for (j = 0; j < dummyreads; j++) {
+                 EdFileReadFloat();
+                 EdFileReadFloat();
+                 EdFileRead(&dummyvec, 12);
++                NW_LE_FIX(&dummyvec, 12, 4);
+             }
+         }
+         if (version >= 12) {

@@ -1,0 +1,16 @@
+--- a/src/sdk/newlib/libm/common/s_finite.c
++++ b/src/sdk/newlib/libm/common/s_finite.c
+@@ -8,8 +8,13 @@
+ typedef union {
+     double value;
+     struct {
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++        unsigned int msw;
++        unsigned int lsw;
++#else
+         unsigned int lsw;
+         unsigned int msw;
++#endif
+     } parts;
+ } ieee_double_shape_type;
+ 

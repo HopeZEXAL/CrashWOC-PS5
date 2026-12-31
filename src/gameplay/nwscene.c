@@ -7,6 +7,7 @@
 #include "nu3d/nugobj.h"
 #include "nu3d/numtl.h"
 #include "nu3d/nutex.h"
+#include "port/le.h"
 
 #define NW_SCENE_VERTEX 36
 #define NW_SCENE_MATERIALS 64
@@ -36,7 +37,7 @@ static uint32_t nw_scene_rd32(const uint8_t *p)
 static float nw_scene_rdf(const uint8_t *p)
 {
     float f;
-    SDL_memcpy(&f, p, sizeof(f));
+    nw_le_copy(&f, p, sizeof(f), 4);
     return f;
 }
 

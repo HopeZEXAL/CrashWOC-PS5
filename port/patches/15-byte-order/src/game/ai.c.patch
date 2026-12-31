@@ -1,0 +1,13 @@
+--- a/src/game/ai.c
++++ b/src/game/ai.c
+@@ -54,8 +54,8 @@ extern s32 LEVELAITYPES;               /* 0x00631bc8 */
+ extern s32 LEVELAICOUNT;               /* 0x00631bcc */
+ extern s32 Level;                      /* 0x00630b90 */
+ extern s32 bonus_restart;              /* 0x00630d34 */
+-extern u8 temp_iRAIL;                  /* 0x00630ab4 */
+-extern s16 temp_iALONG;                /* 0x00630ab8 */
++extern NW_NARROW(u8, s32) temp_iRAIL;                  /* 0x00630ab4 */
++extern NW_NARROW(s16, s32) temp_iALONG;                /* 0x00630ab8 */
+ extern f32 temp_fALONG;                /* 0x00630abc */
+ 
+ void LoadScreen(char *name);           /* 0x001cabf0 */

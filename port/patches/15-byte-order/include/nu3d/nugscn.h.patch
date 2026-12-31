@@ -1,0 +1,50 @@
+--- a/include/nu3d/nugscn.h
++++ b/include/nu3d/nugscn.h
+@@ -2,6 +2,7 @@
+ #define NU3D_NUGSCN_H
+ 
+ #include "nu_types.h"
++#include "nu_port.h"
+ #include "numath/numathtypes.h"
+ 
+ struct numtl_s;
+@@ -17,11 +18,20 @@ struct nuinstanim_s {
+     float ltime;                        /* 0x4C */
+     union {
+         struct {
++#ifdef NW_BIG_ENDIAN_HOST
++            unsigned int unused : 27;
++            unsigned int oscillate : 1;
++            unsigned int repeating : 1;
++            unsigned int waiting : 1;
++            unsigned int backwards : 1;
++            unsigned int playing : 1;
++#else
+             unsigned int playing : 1;
+             unsigned int backwards : 1;
+             unsigned int waiting : 1;
+             unsigned int repeating : 1;
+             unsigned int oscillate : 1;
++#endif
+         };                              /* 0x50 */
+         int flagword;                   /* 0x50 whole word */
+     };
+@@ -31,10 +41,18 @@ struct nuinstanim_s {
+ }; /* 0x60 */
+ 
+ struct nuinstflags_s {
++#ifdef NW_BIG_ENDIAN_HOST
++    u32 unused : 28;
++    u32 isanimated : 1;
++    int visitest : 1;
++    int onscreen : 1;
++    int visible : 1;
++#else
+     int visible : 1;
+     int onscreen : 1;
+     int visitest : 1;
+     u32 isanimated : 1;
++#endif
+ }; /* 0x4 */
+ 
+ struct nuinstance_s {

@@ -1,0 +1,18 @@
+--- a/src/game/jeep.c
++++ b/src/game/jeep.c
+@@ -1827,6 +1827,15 @@ inline u8 *LoadBuggyData(u8 *Dest, s32 Index) {
+         fh = NuFileOpen(Name, 0);
+         if (fh != 0) {
+             NuFileRead(fh, Dest, Size);
++#ifdef NW_BIG_ENDIAN_HOST
++            {
++                s32 i;
++                for (i = 0; i + 0x1C <= Size; i += 0x1C) {
++                    NW_LE_FIX(Dest + i, 0x10, 4);
++                    NW_LE_FIX(Dest + i + 0x10, 8, 2);
++                }
++            }
++#endif
+             Dest += Size;
+             NuFileClose(fh);
+             BuggyDataMax[Index] = (u32)Size / 0x1C;

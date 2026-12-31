@@ -1,0 +1,35 @@
+--- a/src/nu3d/nufpatch.c
++++ b/src/nu3d/nufpatch.c
+@@ -35,6 +35,7 @@
+  */
+ 
+ #include "nu_libc.h"
++#include "nu_port.h"
+ #include "nu_types.h"
+ 
+ #include "numath/numathtypes.h"
+@@ -882,15 +883,15 @@ void NuFPatchSplit(struct nufpatch_s *patch, struct nufpatch_s *children, f32 am
+     NuMtxBilinear((struct nuvec4_s *)&patch->col, (struct nuvec4_s *)&children[0].col,
+                   (struct nuvec4_s *)&children[1].col, (struct nuvec4_s *)&children[2].col,
+                   (struct nuvec4_s *)&children[3].col);
+-    wave[0] = *(u8 *)&children[0].col._03;
+-    wave[1] = *(u8 *)&children[0].col._13;
+-    wave[2] = *(u8 *)&children[2].col._13;
+-    wave[3] = *(u8 *)&children[0].col._23;
+-    wave[4] = *(u8 *)&children[0].col._33;
+-    wave[5] = *(u8 *)&children[2].col._33;
+-    wave[6] = *(u8 *)&children[1].col._23;
+-    wave[7] = *(u8 *)&children[1].col._33;
+-    wave[8] = *(u8 *)&children[3].col._33;
++    wave[0] = *NW_LOW_BYTE(&children[0].col._03);
++    wave[1] = *NW_LOW_BYTE(&children[0].col._13);
++    wave[2] = *NW_LOW_BYTE(&children[2].col._13);
++    wave[3] = *NW_LOW_BYTE(&children[0].col._23);
++    wave[4] = *NW_LOW_BYTE(&children[0].col._33);
++    wave[5] = *NW_LOW_BYTE(&children[2].col._33);
++    wave[6] = *NW_LOW_BYTE(&children[1].col._23);
++    wave[7] = *NW_LOW_BYTE(&children[1].col._33);
++    wave[8] = *NW_LOW_BYTE(&children[3].col._33);
+     table = randomTable;
+     ripple = &table[wave[0]];
+     fpatchDisplace(&children[0].uv._00, &children[0].uv._01, &children[0].uv._11,

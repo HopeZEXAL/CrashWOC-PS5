@@ -8,6 +8,7 @@ typedef struct NwAnimFile {
     char *(*at)(struct NwAnimFile *f, char *field, size_t size);
     void *(*alloc)(struct NwAnimFile *f, size_t size, size_t align, const void *ps2);
     int node_names; /* relocated (the .ani), or the file's value (the animlib) */
+    struct NwLeOnce *order; /* src/port/le.h */
 } NwAnimFile;
 
 /* Retail's NuAnimDataFixPtrs walk from the record at p: chunk keys and curves keep the file's values. */

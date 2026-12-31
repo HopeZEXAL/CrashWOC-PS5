@@ -5,6 +5,7 @@
 #include "nu3d/numtl.h"
 #include "nu3d/nustream.h"
 #include "nu3d/nutex.h"
+#include "port/le.h"
 
 extern struct nutexslot_s *tinfo;
 #define TexList tinfo
@@ -20,7 +21,7 @@ int CreateStateBlock(struct numtl_s *mtl, int keep)
 {
     NwStateBlock *sb = (NwStateBlock *)mtl->sbdata;
     uint32_t attrib[2];
-    memcpy(attrib, &mtl->attrib, sizeof(attrib));
+    nw_le_copy(attrib, &mtl->attrib, sizeof(attrib), 4); /* kept as the file has it (NW_LE_RECORD) */
     int k = numtl_force_mipmap ? sys_mm_k : mtl->K;
     int l = numtl_force_mipmap ? sys_mm_l : mtl->L;
     uint32_t levels = mtl->tid > 0 ? TexList[mtl->tid - 1].ps2tex.mipcount : 0;

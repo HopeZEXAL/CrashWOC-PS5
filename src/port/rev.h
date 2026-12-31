@@ -12,6 +12,7 @@ typedef struct NwRevValue {
     uint32_t addr;
     int size;
     uint32_t old, pal, ntsc;
+    int unit; /* of the numbers it spans; 0: size */
 } NwRevValue;
 
 bool nw_rev_set(const char *name);

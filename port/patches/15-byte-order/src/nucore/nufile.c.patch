@@ -1,0 +1,50 @@
+--- a/src/nucore/nufile.c
++++ b/src/nucore/nufile.c
+@@ -148,6 +148,7 @@ float NuFileReadFloat(int fh)
+     float v;
+ 
+     NuFileRead(fh, &v, sizeof(v));
++    NW_LE_FIX(&v, sizeof(v), sizeof(v));
+     return v;
+ }
+ 
+@@ -157,6 +158,7 @@ int NuFileReadInt(int fh)
+     int v;
+ 
+     NuFileRead(fh, &v, sizeof(v));
++    NW_LE_FIX(&v, sizeof(v), sizeof(v));
+     return v;
+ }
+ 
+@@ -166,6 +168,7 @@ unsigned int NuFileReadUnsignedInt(int fh)
+     unsigned int v;
+ 
+     NuFileRead(fh, &v, sizeof(v));
++    NW_LE_FIX(&v, sizeof(v), sizeof(v));
+     return v;
+ }
+ 
+@@ -175,6 +178,7 @@ short NuFileReadShort(int fh)
+     short v;
+ 
+     NuFileRead(fh, &v, sizeof(v));
++    NW_LE_FIX(&v, sizeof(v), sizeof(v));
+     return v;
+ }
+ 
+@@ -184,6 +188,7 @@ char NuFileReadChar(int fh)
+     char v;
+ 
+     NuFileRead(fh, &v, sizeof(v));
++    NW_LE_FIX(&v, sizeof(v), sizeof(v));
+     return v;
+ }
+ 
+@@ -529,6 +534,7 @@ int NuFileBeginBlkRead(int fh, int id)
+     }
+     nufile_blkinfo[level].start = NuFilePos(fh);
+     NuFileRead(fh, &nufile_blkinfo[level], 8);
++    NW_LE_FIX(&nufile_blkinfo[level], 8, 4);
+     if (nufile_blkinfo[level].size < 0) {
+         nufile_blkinfo[level].size = -nufile_blkinfo[level].size;
+     }

@@ -1,0 +1,16 @@
+--- a/src/sdk/newlib/libm/math/e_rem_pio2.c
++++ b/src/sdk/newlib/libm/math/e_rem_pio2.c
+@@ -11,8 +11,13 @@ typedef unsigned int __uint32_t;
+ typedef union {
+     double value;
+     struct {
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++        __uint32_t msw;
++        __uint32_t lsw;
++#else
+         __uint32_t lsw;
+         __uint32_t msw;
++#endif
+     } parts;
+ } ieee_double_shape_type;
+ 

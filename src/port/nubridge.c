@@ -3,6 +3,7 @@
 
 #include "gfx/rndr.h"
 #include "nu3d/nustream.h"
+#include "port/le.h"
 
 /* Declared by no header. */
 float NuFsqrt(float x);
@@ -28,7 +29,7 @@ int NuBridgeStreamRope(struct rndrstream_s *rs, struct nuvec_s *points, int npoi
     for (int k = 0; k < 4; k++) {
         q[k].tex[0] = k & 1 ? 0x5F0 : 0x400;
         q[k].tex[1] = k & 2 ? 0xFF0 : 0xC00;
-        memcpy(q[k].col, &colour, 4);
+        nw_le_copy(q[k].col, &colour, 4, 4);
     }
     nw_rndr_verts(rs, NW_VERTS_TRIS, (uint32_t)(npoints - 1) * 4 * 6, &v);
     for (int i = 0; i < npoints - 1; i++) {

@@ -16,6 +16,7 @@
 #include "numath/numtx.h"
 #include "numath/nutrig.h"
 #include "numath/nuvec.h"
+#include "port/le.h"
 
 extern int NuRndrFogClear;
 extern float NuRndrFogNear;
@@ -154,7 +155,7 @@ static void nw_lgt_corner(NwVuSpriteVertex *v, int x, int y, float s, float t, u
     v->pos[3] = 1.0f;
     v->tex[0] = s * 4096.0f;
     v->tex[1] = t * 4096.0f;
-    memcpy(v->col, &colour, 4);
+    nw_le_copy(v->col, &colour, 4, 4);
 }
 
 /* NuLgtBackBuff: 64x16-pixel quads moved by Hazetab's phase (1/16 pixels); past 640 its 20 columns repeat mirrored. */
@@ -408,7 +409,7 @@ static void nw_lgt_spot_vertex(NwVuSpriteVertex *v, float x, float y, float z, u
     v->pos[1] = (float)(int)y;
     v->pos[2] = (float)(iz < 0 ? 0 : iz > 0x7FFFFF ? 0x7FFFFF : iz);
     v->pos[3] = 1.0f;
-    memcpy(v->col, &colour, 4);
+    nw_le_copy(v->col, &colour, 4, 4);
 }
 
 /* Mode 1's outer ring: rim vertex i held out to the screen's edge on its side (an octant of (i + 16) & 63). */

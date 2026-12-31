@@ -1,0 +1,18 @@
+--- a/src/nups2/ps2ctl.c
++++ b/src/nups2/ps2ctl.c
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include "nu_libc.h"
++#include "nu_port.h"
+ #include "nu_types.h"
+ 
+ #include "nups2/ps2ctl.h"
+@@ -360,6 +361,7 @@ void InitPadPlayRecord(char *file, s32 mode, s32 count, struct nupadrec_s *buffe
+     if (file && mode == 2 && !NuFileLoadBuffer(file, PadRecInfo, 0xEA610)) {
+         PadDemoEnd = 1;
+     }
++    NW_LE_FIX(PadRecInfo, 16, 4);
+     PadRecInfo->mode = mode;
+     PadRecInfo->maxframes = count - 2;
+     PadRecInfo->frame = 0;

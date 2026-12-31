@@ -1,4 +1,5 @@
 #include "gfx/vif.h"
+#include "port/le.h"
 
 #include <math.h>
 #include <string.h>
@@ -23,9 +24,7 @@ typedef struct NwVif {
 
 static uint32_t nw_rd32(const uint8_t *p)
 {
-    uint32_t v;
-    memcpy(&v, p, 4);
-    return v;
+    return nw_le_rd32(p);
 }
 
 static float nw_f32(uint32_t bits)
@@ -79,15 +78,14 @@ static bool nw_vif_positions(NwVif *v, unsigned vn, unsigned vl, bool usn, unsig
     memset(out, 0, n * sizeof(*out));
     for (unsigned i = 0; i < n; i++) {
         if (vl == 0) {
-            memcpy(out[i].pos, d + i * 16, 16);
+            nw_le_copy(out[i].pos, d + i * 16, 16, 4);
             v->adc[i] = (nw_rd32(d + i * 16 + 12) & 0x8000) != 0;
             continue;
         }
         /* STMOD 1 adds the row to the 16-bit value; the VU subtracts the header (nus_scene.py _rowadd). */
         int32_t c[4];
         for (int k = 0; k < 4; k++) {
-            uint16_t h;
-            memcpy(&h, d + i * 8 + k * 2, 2);
+            uint16_t h = nw_le_rd16(d + i * 8 + k * 2);
             c[k] = usn ? (int32_t)h : (int32_t)(int16_t)h;
         }
         for (int k = 0; k < 3; k++) {
@@ -117,7 +115,7 @@ static bool nw_vif_texcoords(NwVif *v, unsigned vn, unsigned vl, bool usn, unsig
     v->uvmode = (int)v->mode;
     NwVifVertex *out = v->mesh->verts + v->mesh->nverts;
     for (unsigned i = 0; i < n; i++) {
-        memcpy(out[i].tex, d + i * (vn + 1) * 2, (vn + 1) * 2);
+        nw_le_copy(out[i].tex, d + i * (vn + 1) * 2, (vn + 1) * 2, 2);
     }
     v->has_tex = true;
     return true;
@@ -198,7 +196,7 @@ static bool nw_vif_unpack(NwVif *v, uint32_t w, const uint8_t *d)
         return nw_vif_colours(v, vn, vl, n, d);
     }
     if (vn == 3 && vl == 0 && addr == 2) {
-        memcpy(v->hdr, d, 16);
+        nw_le_copy(v->hdr, d, 16, 4);
         v->has_hdr = true;
     } else if (vn == 3 && vl == 0 && addr == NW_VIF_GIFTAG && n == 1) {
         v->nloop = nw_rd32(d) & 0x7FFF;
@@ -270,7 +268,7 @@ static bool nw_vif_stream(NwVif *v, const uint8_t *s, size_t n)
             }
             break;
         case 0x30: /* STROW */
-            memcpy(v->row, s + p, 16);
+            nw_le_copy(v->row, s + p, 16, 4);
             break;
         default:
             return SDL_SetError("vif: VIF command 0x%02x at 0x%zx", cmd, at);
@@ -368,7 +366,7 @@ bool nw_vif_otbatch(NwVifMesh *mesh, const void *batch, size_t size)
         const uint8_t *v = p + 16 + (size_t)t * 0xA0 + 16;
         for (int k = 0; k < 3; k++, v += 0x30) {
             NwVifVertex *out = &mesh->verts[mesh->nverts + t * 3 + k];
-            memcpy(out->pos, v, 16);
+            nw_le_copy(out->pos, v, 16, 4);
             for (int i = 0; i < 4; i++) {
                 int32_t tex = (int32_t)nw_rd32(v + 16 + i * 4), col = (int32_t)nw_rd32(v + 32 + i * 4);
                 if ((i < 2 && (tex < INT16_MIN || tex > INT16_MAX)) || col < 0 || col > 255) {
@@ -437,8 +435,7 @@ static bool nw_vif_sprite_batch(NwVifSprites *s, const uint8_t *st, size_t n)
         const uint8_t *d = st + p;
         p += bytes;
         if (addr == 1 && vn == 3 && vl == 1) {
-            uint16_t x3;
-            memcpy(&x3, d, 2);
+            uint16_t x3 = nw_le_rd16(d);
             count = x3 / 3u;
             if (!nw_vif_reserve((void **)&s->sprites, &s->cap, (uint64_t)s->count + count, sizeof(*s->sprites))) {
                 return false;
@@ -455,9 +452,9 @@ static bool nw_vif_sprite_batch(NwVifSprites *s, const uint8_t *st, size_t n)
         }
         for (uint32_t i = 0; i < count; i++) {
             if (addr == 4 && vn == 2 && vl == 0) {
-                memcpy(b[i].pos, d + i * 12, 12);
+                nw_le_copy(b[i].pos, d + i * 12, 12, 4);
             } else if (addr == 5 && vn == 1 && vl == 0) {
-                memcpy(b[i].size, d + i * 8, 8);
+                nw_le_copy(b[i].size, d + i * 8, 8, 4);
             } else if (addr == 6 && vn == 3 && vl == 2) {
                 memcpy(b[i].col, d + i * 4, 4);
             } else {
@@ -533,8 +530,7 @@ static bool nw_skin_unpack(NwSkinVu *vu, uint32_t w, const uint8_t *d, size_t at
             if (bits == 32) {
                 v[k] = nw_rd32(e);
             } else if (bits == 16) {
-                uint16_t h;
-                memcpy(&h, e, 2);
+                uint16_t h = nw_le_rd16(e);
                 v[k] = usn ? h : (uint32_t)(int32_t)(int16_t)h;
             } else {
                 v[k] = usn ? *e : (uint32_t)(int32_t)(int8_t)*e;

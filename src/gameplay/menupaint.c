@@ -158,7 +158,7 @@ static struct nucolour_s nw_menupaint_colour(uint32_t rgba, float alpha)
     for (int i = 0; i < 4; i++) {
         c[i] = rgba >> (24 - 8 * i) & 0xFF;
     }
-    return (struct nucolour_s){ c[0], c[1], c[2], (unsigned)((float)c[3] * alpha * (128.0f / 255.0f) + 0.5f) };
+    return (struct nucolour_s){ .r = c[0], .g = c[1], .b = c[2], .a = (unsigned)((float)c[3] * alpha * (128.0f / 255.0f) + 0.5f) };
 }
 
 static void nw_menupaint_strip(struct numtl_s *mtl, const NwPaintItem *i, float x, float y, float px, float depth,

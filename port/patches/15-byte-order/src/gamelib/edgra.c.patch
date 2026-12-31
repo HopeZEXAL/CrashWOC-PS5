@@ -1,0 +1,18 @@
+--- a/src/gamelib/edgra.c
++++ b/src/gamelib/edgra.c
+@@ -32,6 +32,7 @@
+ 
+ 
+ #include "nu_libc.h"
++#include "nu_port.h"
+ 
+ #include "numath/numathtypes.h"
+ #include "numath/nuvec.h"
+@@ -506,6 +507,7 @@ int edgraFileLoad(char *filename)
+             GrassClumps[i].size = 0;
+         }
+         EdFileRead(&GrassClumps[i].pos, 12);
++        NW_LE_FIX(&GrassClumps[i].pos, 12, 4);
+         GrassClumps[i].radius = EdFileReadFloat();
+         GrassClumps[i].wind = EdFileReadFloat();
+         if (version >= 2) {

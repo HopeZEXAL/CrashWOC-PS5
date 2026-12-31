@@ -1,0 +1,20 @@
+--- a/include/numath/numathtypes.h
++++ b/include/numath/numathtypes.h
+@@ -50,10 +50,17 @@ struct nucolour3_s {
+ }; /* 0xC */
+ 
+ struct nucolour_s {
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++    unsigned int a : 8;
++    unsigned int b : 8;
++    unsigned int g : 8;
++    unsigned int r : 8;
++#else
+     unsigned int r : 8;
+     unsigned int g : 8;
+     unsigned int b : 8;
+     unsigned int a : 8;
++#endif
+ }; /* 0x4 */
+ 
+ #endif /* NUMATH_NUMATHTYPES_H */

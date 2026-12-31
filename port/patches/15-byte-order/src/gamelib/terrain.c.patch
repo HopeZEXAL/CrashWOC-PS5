@@ -1,0 +1,23 @@
+--- a/src/gamelib/terrain.c
++++ b/src/gamelib/terrain.c
+@@ -697,6 +697,10 @@ short *terraininit(s32 levelnum, short **store, short *endstore, s32 opt, char *
+ }
+ 
+ 
++#ifdef NW_BIG_ENDIAN_HOST
++void nw_ter_big_endian(void *file);
++#endif
++
+ s32 ReadTerrainPickup(char *name, short **store, PickupTerrType *pickup) {
+     OffFileType *offfile;
+     s32 lp;
+@@ -706,6 +710,9 @@ s32 ReadTerrainPickup(char *name, short **store, PickupTerrType *pickup) {
+     strcpy(filename, name);
+     strcat(filename, ".ter");
+     NuFileLoadBuffer(filename, *store, 0x7FFFFFFF);
++#ifdef NW_BIG_ENDIAN_HOST
++    nw_ter_big_endian(*store);
++#endif
+     offfile = (OffFileType *)(*store + *(s32 *)*store);
+     *store += 2;
+     count = 0;

@@ -1,0 +1,164 @@
+--- a/src/gamelib/edptl.c
++++ b/src/gamelib/edptl.c
+@@ -176,6 +176,7 @@
+  */
+ 
+ #include "nu_libc.h"
++#include "nu_port.h"
+ 
+ #include "numath/numathtypes.h"
+ #include "numath/nuvec.h"
+@@ -2623,9 +2624,13 @@ void FileLoadSingleEffectType(struct debinfo_s *dt, int version, signed char lis
+     }
+     dt->emitmag = EdFileReadFloat();
+     EdFileRead(&dt->variable_emit, 0xC);
++    NW_LE_FIX(&dt->variable_emit, 0xC, 4);
+     EdFileRead(&dt->variable_emit_ranscale, 0xC);
++    NW_LE_FIX(&dt->variable_emit_ranscale, 0xC, 4);
+     EdFileRead(&dt->variable_start, 0xC);
++    NW_LE_FIX(&dt->variable_start, 0xC, 4);
+     EdFileRead(&dt->variable_start_ranscale, 0xC);
++    NW_LE_FIX(&dt->variable_start_ranscale, 0xC, 4);
+     dt->pos_range.x = EdFileReadFloat();
+     dt->pos_range.y = EdFileReadFloat();
+     dt->pos_range.z = EdFileReadFloat();
+@@ -2650,28 +2655,35 @@ void FileLoadSingleEffectType(struct debinfo_s *dt, int version, signed char lis
+     dt->jibyamp = EdFileReadFloat();
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->colslot[i], 0x10);
++        NW_LE_FIX(&dt->colslot[i], 0x10, 4);
+     }
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->alpslot[i], 8);
++        NW_LE_FIX(&dt->alpslot[i], 8, 4);
+     }
+     dt->minsize = EdFileReadFloat();
+     dt->maxsize = EdFileReadFloat();
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->wslot[i], 8);
++        NW_LE_FIX(&dt->wslot[i], 8, 4);
+     }
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->hslot[i], 8);
++        NW_LE_FIX(&dt->hslot[i], 8, 4);
+     }
+     dt->minrot = EdFileReadFloat();
+     dt->maxrot = EdFileReadFloat();
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->rotslot[i], 8);
++        NW_LE_FIX(&dt->rotslot[i], 8, 4);
+     }
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->jibxslot[i], 8);
++        NW_LE_FIX(&dt->jibxslot[i], 8, 4);
+     }
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->jibyslot[i], 8);
++        NW_LE_FIX(&dt->jibyslot[i], 8, 4);
+     }
+     dt->u1 = EdFileReadFloat();
+     dt->v1 = EdFileReadFloat();
+@@ -2680,6 +2692,7 @@ void FileLoadSingleEffectType(struct debinfo_s *dt, int version, signed char lis
+     if (version > 2) {
+         for (i = 0; i < 8; i++) {
+             EdFileRead(&dt->sphereslot[i], 8);
++            NW_LE_FIX(&dt->sphereslot[i], 8, 4);
+         }
+         dt->numspheres = EdFileReadChar();
+     } else {
+@@ -2688,6 +2701,7 @@ void FileLoadSingleEffectType(struct debinfo_s *dt, int version, signed char lis
+     for (i = 0; i < 4; i++) {
+         if (version > 10) {
+             EdFileRead(&dt->sounds[i], 0xC);
++            NW_LE_FIX(&dt->sounds[i], 0xC, 4);
+         } else {
+             dt->sounds[i].id = -1;
+             dt->sounds[i].type = 0;
+@@ -2759,6 +2773,7 @@ int edppLoadEffects(char *filename, signed char list) {
+         if (version < 5) {
+             for (i = 0; i < 256; i++) {
+                 EdFileRead(&edpp_ptls[i].pos, 0xC);
++                NW_LE_FIX(&edpp_ptls[i].pos, 0xC, 4);
+                 edpp_ptls[i].type = EdFileReadInt();
+                 edpp_ptls[i].debris = EdFileReadInt();
+                 edpp_ptls[i].emitrotz = EdFileReadInt();
+@@ -2778,6 +2793,7 @@ int edppLoadEffects(char *filename, signed char list) {
+             count = (numptls > 256) ? 256 : numptls;
+             for (i = 0; i < count; i++) {
+                 EdFileRead(&edpp_ptls[i].pos, 0xC);
++                NW_LE_FIX(&edpp_ptls[i].pos, 0xC, 4);
+                 if (version < 7) {
+                     edpp_ptls[i].rotz = 0;
+                     edpp_ptls[i].roty = 0;
+@@ -3159,9 +3175,13 @@ void MemCardLoadSingleEffectType(struct debinfo_s *dt, int version, signed char
+     }
+     dt->emitmag = EdFileReadFloat();
+     EdFileRead(&dt->variable_emit, 0xC);
++    NW_LE_FIX(&dt->variable_emit, 0xC, 4);
+     EdFileRead(&dt->variable_emit_ranscale, 0xC);
++    NW_LE_FIX(&dt->variable_emit_ranscale, 0xC, 4);
+     EdFileRead(&dt->variable_start, 0xC);
++    NW_LE_FIX(&dt->variable_start, 0xC, 4);
+     EdFileRead(&dt->variable_start_ranscale, 0xC);
++    NW_LE_FIX(&dt->variable_start_ranscale, 0xC, 4);
+     dt->pos_range.x = EdFileReadFloat();
+     dt->pos_range.y = EdFileReadFloat();
+     dt->pos_range.z = EdFileReadFloat();
+@@ -3186,28 +3206,35 @@ void MemCardLoadSingleEffectType(struct debinfo_s *dt, int version, signed char
+     dt->jibyamp = EdFileReadFloat();
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->colslot[i], 0x10);
++        NW_LE_FIX(&dt->colslot[i], 0x10, 4);
+     }
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->alpslot[i], 8);
++        NW_LE_FIX(&dt->alpslot[i], 8, 4);
+     }
+     dt->minsize = EdFileReadFloat();
+     dt->maxsize = EdFileReadFloat();
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->wslot[i], 8);
++        NW_LE_FIX(&dt->wslot[i], 8, 4);
+     }
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->hslot[i], 8);
++        NW_LE_FIX(&dt->hslot[i], 8, 4);
+     }
+     dt->minrot = EdFileReadFloat();
+     dt->maxrot = EdFileReadFloat();
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->rotslot[i], 8);
++        NW_LE_FIX(&dt->rotslot[i], 8, 4);
+     }
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->jibxslot[i], 8);
++        NW_LE_FIX(&dt->jibxslot[i], 8, 4);
+     }
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->jibyslot[i], 8);
++        NW_LE_FIX(&dt->jibyslot[i], 8, 4);
+     }
+     dt->u1 = EdFileReadFloat();
+     dt->v1 = EdFileReadFloat();
+@@ -3215,11 +3242,13 @@ void MemCardLoadSingleEffectType(struct debinfo_s *dt, int version, signed char
+     dt->v2 = EdFileReadFloat();
+     for (i = 0; i < 8; i++) {
+         EdFileRead(&dt->sphereslot[i], 8);
++        NW_LE_FIX(&dt->sphereslot[i], 8, 4);
+     }
+     dt->numspheres = EdFileReadChar();
+     for (i = 0; i < 4; i++) {
+         if (version > 10) {
+             EdFileRead(&dt->sounds[i], 0xC);
++            NW_LE_FIX(&dt->sounds[i], 0xC, 4);
+         } else {
+             dt->sounds[i].id = -1;
+             dt->sounds[i].type = 0;
+@@ -3267,6 +3296,7 @@ int edppMemCardLoadEffects(char *filename, signed char list) {
+         count = (numptls > 256) ? 256 : numptls;
+         for (i = 0; i < count; i++) {
+             EdFileRead(&edpp_ptls[i].pos, 0xC);
++            NW_LE_FIX(&edpp_ptls[i].pos, 0xC, 4);
+             edpp_ptls[i].rotz = EdFileReadShort();
+             edpp_ptls[i].roty = EdFileReadShort();
+             edpp_ptls[i].emitrotz = EdFileReadShort();

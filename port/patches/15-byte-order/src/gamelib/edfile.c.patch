@@ -1,0 +1,42 @@
+--- a/src/gamelib/edfile.c
++++ b/src/gamelib/edfile.c
+@@ -26,6 +26,7 @@
+ 
+ 
+ #include "nu_libc.h"
++#include "nu_port.h"
+ 
+ #include "nucore/nufile.h"
+ 
+@@ -255,6 +256,7 @@ float EdFileReadFloat(void) {
+     float value;
+ 
+     EdFileReadData((char *)&value, sizeof(value));
++    NW_LE_FIX(&value, sizeof(value), sizeof(value));
+     return value;
+ }
+ 
+@@ -263,6 +265,7 @@ int EdFileReadInt(void) {
+     int value;
+ 
+     EdFileReadData((char *)&value, sizeof(value));
++    NW_LE_FIX(&value, sizeof(value), sizeof(value));
+     return value;
+ }
+ 
+@@ -271,6 +274,7 @@ unsigned int EdFileReadUnsignedInt(void) {
+     unsigned int value;
+ 
+     EdFileReadData((char *)&value, sizeof(value));
++    NW_LE_FIX(&value, sizeof(value), sizeof(value));
+     return value;
+ }
+ 
+@@ -279,6 +283,7 @@ short EdFileReadShort(void) {
+     short value;
+ 
+     EdFileReadData((char *)&value, sizeof(value));
++    NW_LE_FIX(&value, sizeof(value), sizeof(value));
+     return value;
+ }
+ 

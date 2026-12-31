@@ -15,6 +15,7 @@
 #include "port/nw_newlib.h"
 #include "port/xfile.h"
 #include "shim/shim.h"
+#include "port/le.h"
 
 #define nugscn_srcfile "..\\nu2crash.ps2\\nu3d\\nugscn.c"
 #define NW_GSCN_VERSION 6 /* scene_version */
@@ -66,6 +67,7 @@ static void *GScnBufferAlloc(size_t size, size_t align)
 }
 
 static const char *nw_gscn_lo, *nw_gscn_hi;
+static NwLeOnce nw_gscn_order;
 
 /* Fatal for a count or offset outside the scene file (a damaged or modded file). */
 static void *nw_gscn_in(const void *p, long long n, size_t each)
@@ -106,8 +108,7 @@ static void *nw_gscn_new(size_t ps2size, size_t size, size_t align)
 /* RELOCATE: a self-relative pointer of the file image, NULL for 0. */
 static char *nw_gscn_rel(char *field)
 {
-    int32_t off;
-    memcpy(&off, field, 4);
+    int32_t off = (int32_t)nw_le_rd32(field);
     return off ? field + off : 0;
 }
 
@@ -136,6 +137,9 @@ static NwGpuMesh *nw_gscn_mesh(void *stream, int size, bool ot, int obj, int mtl
     if (mesh) {
         NW_EE_AWAY(ok = ot ? nw_vif_otbatch(&mesh->mesh, stream, (size_t)size)
                            : nw_vif_decode(&mesh->mesh, stream, (size_t)size));
+    }
+    if (NW_BE && ok && ot) { /* the draws sort its triangles where they are */
+        nw_le_once(&nw_gscn_order, stream, (size_t)size, 4);
     }
     if (ok && nw_room_look_loading() && nw_room_look_mesh(obj, mtl, &mesh->mesh)) {
         if (nw_gscn_nheld == nw_gscn_heldcap) {
@@ -195,7 +199,7 @@ static void *nw_gscn_anim_new(NwAnimFile *f, size_t size, size_t align, const vo
 
 void ReadAnimationLibrary(int fh)
 {
-    NwAnimFile file = { nw_gscn_anim_at, nw_gscn_anim_new, 0 };
+    NwAnimFile file = { nw_gscn_anim_at, nw_gscn_anim_new, 0, &nw_gscn_order };
     int count = NuFileReadInt(fh);
     NuFileReadInt(fh);
     char *table = NuMemFileAddr(fh);
@@ -323,6 +327,7 @@ void ReadObjSet(int fh)
             case 0: {
                 count = NuFileReadInt(fh);
                 NuFileRead(fh, &gobj->origin, sizeof(struct nuvec_s));
+                nw_le_fix(&gobj->origin, sizeof(struct nuvec_s), 4);
                 struct nugeom_s *geom = NW_GSCN_NEW(nugeom_s, count);
                 int tricount = NuFileReadInt(fh);
                 NuFileReadInt(fh);
@@ -381,6 +386,8 @@ void ReadObjSet(int fh)
             }
             NuFileRead(fh, &gobj->min, sizeof(struct nuvec_s));
             NuFileRead(fh, &gobj->max, sizeof(struct nuvec_s));
+            nw_le_fix(&gobj->min, sizeof(struct nuvec_s), 4);
+            nw_le_fix(&gobj->max, sizeof(struct nuvec_s), 4);
             NuFileReadInt(fh);
             NuFileReadInt(fh);
             gobj->cntr.x = (gobj->min.x + gobj->max.x) * 0.5f;
@@ -440,6 +447,7 @@ void ReadTexAnimSet(int fh)
         tex->succ = 0;
         tex->prev = 0;
         tex->tids = nw_gscn_in(tidtab + NW_FILE_IX(tex->tids), tex->numtids, sizeof(short));
+        nw_le_once(&nw_gscn_order, tex->tids, tex->numtids * sizeof(short), 2);
         for (int j = 0; j < tex->numtids; j++) {
             tex->tids[j] = gscene->tids[nw_gscn_ix(tex->tids[j], gscene->numtid)];
         }
@@ -472,10 +480,8 @@ void ReadSplineSet(int fh)
     NuMemFileSeek(fh, size, 1);
     for (int i = 0; i < gscene->numsplines; i++) {
         struct nugspline_s *spline = &gscene->splines[i];
-        unsigned short len;
-        int name;
-        memcpy(&len, data, sizeof(len));
-        memcpy(&name, data + 4, sizeof(name));
+        unsigned short len = nw_le_rd16(data);
+        int name = (int)nw_le_rd32(data + 4);
         data += 8;
         spline->len = len;
         spline->name = gscene->nametable + name;
@@ -483,7 +489,7 @@ void ReadSplineSet(int fh)
         spline->pts = GScnBufferAlloc((size_t)spline->ptsize * spline->len, 4);
         char *pts = spline->pts;
         for (int j = 0; j < spline->len; j++) {
-            memcpy(pts, data, sizeof(struct nuvec_s));
+            nw_le_copy(pts, data, sizeof(struct nuvec_s), 4);
             data += sizeof(struct nuvec_s);
             pts += spline->ptsize;
         }
@@ -507,6 +513,7 @@ struct nugscn_s *NuGScnLoadFix(void)
         nw_room_look_begin(filename);
         nw_gscn_lo = data;
         nw_gscn_hi = data + size;
+        nw_le_once_begin(&nw_gscn_order, data, (size_t)size);
         gscene = NW_GSCN_NEW(nugscn_s, 1);
         if (gscene != 0) {
             int fh = NuMemFileOpen(data, size, 0);
@@ -588,6 +595,13 @@ struct nugscn_s *NuGScnLoadFix(void)
                                 animated += gscene->instances[m].anim != 0;
                             }
                             nw_gscn_in(anim, animated, sizeof(*anim));
+#if NW_BE
+                            for (int m = 0; m < animated; m++) {
+                                struct nuinstanim_s own;
+                                NW_FILE_X(nuinstanim_s, &own, &anim[m]);
+                                anim[m] = own;
+                            }
+#endif
                             for (int m = 0; m < gscene->numinstance; m++) {
                                 if (gscene->instances[m].anim != 0) {
                                     gscene->instances[m].anim = anim++;
@@ -604,6 +618,8 @@ struct nugscn_s *NuGScnLoadFix(void)
                         gscene->numinstanceixs = NuFileReadInt(fh);
                         NuFileReadInt(fh);
                         gscene->instanceixs = NuMemFileAddr(fh);
+                        nw_le_fix(nw_gscn_in(gscene->instanceixs, gscene->numinstanceixs, sizeof(*gscene->instanceixs)),
+                                  gscene->numinstanceixs * sizeof(*gscene->instanceixs), sizeof(*gscene->instanceixs));
                         break;
                     case 0x30534154:
                         ReadTexAnimSet(fh);
@@ -620,6 +636,7 @@ struct nugscn_s *NuGScnLoadFix(void)
                 nw_gscn_nheld = 0;
                 nw_room_look_end();
             }
+            nw_le_once_end(&nw_gscn_order);
             *buffer = (char *)(((uintptr_t)*buffer + 0xF) & ~(uintptr_t)0xF);
             nw_heap_side_own(gscene_side, data, *buffer);
             NuRndrSplineSearch(gscene);

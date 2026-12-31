@@ -1,0 +1,23 @@
+--- a/src/game/game_obj.c
++++ b/src/game/game_obj.c
+@@ -1191,7 +1191,7 @@ void CrateCollisions(struct obj_s *obj) {
+                         attack = obj->attack & 0xE;
+                         if ((type == 0x13 ? (attack & 0x8C) : (attack & 0xE)) != 0 ||
+                             (type == 0x10 && obj->anim.newaction != 0x53) ||
+-                            (*(u32 *)&obj->attack & 0x480)) {
++                            NW_HOST_WORD(obj->attack & 0x480, *(u32 *)&obj->attack & 0x480)) {
+                             if (AttackCrate(obj, group, crate) == 1) {
+                                 if (attack & 2) {
+                                     obj->mom.y = 0.0f;
+@@ -1223,9 +1223,9 @@ void CrateCollisions(struct obj_s *obj) {
+                         attack = obj->attack;
+                         if (NW_REV(type == 0x13 ? (attack & 0x80)
+                                                 : (attack != 0 || crate->mom < 0.0f || type == 0x10 ||
+-                                                   (*(u32 *)&obj->attack & 0x480)),
++                                                   NW_HOST_WORD(obj->attack & 0x480, *(u32 *)&obj->attack & 0x480)),
+                                    type == 0x13 || attack != 0 || crate->mom < 0.0f || type == 0x10 ||
+-                                       (*(u32 *)&obj->attack & 0x480))) {
++                                       NW_HOST_WORD(obj->attack & 0x480, *(u32 *)&obj->attack & 0x480))) {
+                             if (AttackCrate(obj, group, crate) == 1) {
+                                 if (attack & 2) {
+                                     temp_crate_y_ceiling_adjust = 1;

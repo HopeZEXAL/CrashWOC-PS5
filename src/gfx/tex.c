@@ -1,4 +1,5 @@
 #include "gfx/tex.h"
+#include "port/le.h"
 
 #include <string.h>
 
@@ -106,16 +107,12 @@ static size_t nw_gs_addr4(uint32_t x, uint32_t y, uint32_t bw)
 
 static uint32_t nw_rd32(const uint8_t *p)
 {
-    uint32_t v;
-    memcpy(&v, p, 4);
-    return v;
+    return nw_le_rd32(p);
 }
 
 static uint16_t nw_rd16(const uint8_t *p)
 {
-    uint16_t v;
-    memcpy(&v, p, 2);
-    return v;
+    return nw_le_rd16(p);
 }
 
 /* One upload packet's IMAGE bytes: DMA CNT/RET tags with DIRECT GIF data, A+D TRXREG = w x h, then IMAGE. */

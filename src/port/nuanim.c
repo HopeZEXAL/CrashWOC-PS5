@@ -7,6 +7,7 @@
 #include "port/heap.h"
 #include "port/nuanim.h"
 #include "port/xfile.h"
+#include "port/le.h"
 
 #define nuanim_srcfile "..\\nu2crash.ps2\\nu3d\\nuanim.c"
 
@@ -25,6 +26,9 @@ static struct nuanimcurveset_s *nw_anim_curveset(NwAnimFile *f, char *p)
     NW_FILE_X(nuanimcurveset_s, set, p);
     int n = set->ncurves > 0 ? set->ncurves : 0;
     set->constants = (float *)NW_ANIM_AT(f, p, nuanimcurveset_s, constants, (size_t)n * 4);
+    if (set->constants) {
+        nw_le_once(f->order, set->constants, (size_t)n * 4, 4);
+    }
     char *curves = NW_ANIM_AT(f, p, nuanimcurveset_s, set, (size_t)n * 4);
     set->set = curves ? NW_ANIM_NEW(f, struct nuanimcurve_s *, n, curves) : NULL;
     for (int k = 0; curves && k < n; k++) {
@@ -34,6 +38,9 @@ static struct nuanimcurveset_s *nw_anim_curveset(NwAnimFile *f, char *p)
             NW_FILE_X(nuanimcurve_s, curve, c);
             curve->animkeys = (struct nuanimkey_s *)NW_ANIM_AT(f, c, nuanimcurve_s, animkeys,
                                                                curve->numkeys * sizeof(nw_ps2_nuanimkey_s));
+            if (curve->animkeys) {
+                nw_le_once(f->order, curve->animkeys, curve->numkeys * sizeof(nw_ps2_nuanimkey_s), 4);
+            }
             set->set[k] = curve;
         }
     }
@@ -90,8 +97,7 @@ static _Noreturn void nw_ani_bad(const NwAniLoad *ld, uint32_t off)
 static char *nw_ani_at(NwAnimFile *f, char *field, size_t size)
 {
     const NwAniLoad *ld = (const NwAniLoad *)f;
-    uint32_t v;
-    memcpy(&v, field, 4);
+    uint32_t v = nw_le_rd32(field);
     uint32_t off = v - ld->addr;
     if (v == 0) {
         return NULL;
@@ -115,7 +121,8 @@ struct nuanimdata_s *NuAnimDataLoadBuff(char *file, union variptr_u *buffer, uni
         NuErrorProlog(nuanim_srcfile, 0x2F8)(
             "Could not read from <%s>, either file is not there or the buffer may be full", file);
     }
-    NwAniLoad ld = { .f = { nw_ani_at, nw_ani_new, 1 }, .base = buffer->charptr, .size = (size_t)size,
+    NwLeOnce order;
+    NwAniLoad ld = { .f = { nw_ani_at, nw_ani_new, 1, &order }, .base = buffer->charptr, .size = (size_t)size,
                      .file = file, .side = nw_heap_side() };
     buffer->charptr += size;
     nw_heap_side_own(ld.side, ld.base, buffer->charptr);
@@ -127,6 +134,7 @@ struct nuanimdata_s *NuAnimDataLoadBuff(char *file, union variptr_u *buffer, uni
     if (hdr.version != 1) {
         NuErrorProlog(nuanim_srcfile, 0x2FE)("NuAnimDataLoadBuff: Is in new format, expecting old format.", file);
     }
+    nw_le_once_begin(&order, ld.base, ld.size);
     if (!isBitCountTable) {
         buildBitCountTable();
     }
@@ -135,5 +143,7 @@ struct nuanimdata_s *NuAnimDataLoadBuff(char *file, union variptr_u *buffer, uni
     if (!data) {
         nw_ani_bad(&ld, offsetof(nw_ps2_nuanimdatahdr_s, data));
     }
-    return nw_anim_data(&ld.f, data);
+    struct nuanimdata_s *anim = nw_anim_data(&ld.f, data);
+    nw_le_once_end(&order);
+    return anim;
 }

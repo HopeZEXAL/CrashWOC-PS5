@@ -8,6 +8,7 @@
 #include "nw_convert.h"
 #include "port/heap.h"
 #include "port/xfile.h"
+#include "port/le.h"
 
 #define gcutscn_srcfile "..\\nu2crash.ps2\\gamelib\\gcutscn.c"
 #define NW_CUT_REMAP 15 /* NUGCUTCAMSYS_s.remap_table: the rest of the file's 0x20-byte record */
@@ -30,6 +31,7 @@ typedef struct NwCutLoad {
     uint32_t addr; /* the exporter's address of the file's first byte */
     char *file;
     NwHeapSide *side;
+    NwLeOnce *order;
 } NwCutLoad;
 
 static _Noreturn void nw_cut_bad(const NwCutLoad *ld, const char *what, uint32_t off)
@@ -87,8 +89,7 @@ static struct nuanimdata2_s *nw_cut_anim2(NwCutLoad *ld, void *field)
         nw_cut_bad(ld, "anim curves", (uint32_t)(p - ld->base));
     }
     for (int i = 0; i < count; i++) {
-        uint32_t v;
-        memcpy(&v, curves + 4 * i, 4);
+        uint32_t v = nw_le_rd32(curves + 4 * i);
         if (!data->curveflags[i]) {
             memcpy(&data->curves[i].constant, &v, 4);
             continue;
@@ -102,6 +103,14 @@ static struct nuanimdata2_s *nw_cut_anim2(NwCutLoad *ld, void *field)
         cd->mask = (union nuanimmask_u *)NW_CUT_PTR(ld, cd->mask, (size_t)nchunks * 4);
         cd->key_ixs = (unsigned short *)NW_CUT_PTR(ld, cd->key_ixs, (size_t)nchunks * 2);
         cd->keys = (struct nuanimkey2_s *)NW_CUT_PTR(ld, cd->keys, 0);
+        if (NW_BE && cd->key_ixs) {
+            nw_le_once(ld->order, cd->key_ixs, (size_t)nchunks * 2, 2);
+            if (cd->mask && cd->keys && nchunks) { /* the masks are read as bytes; every bit in them is a key */
+                const size_t keys = cd->key_ixs[nchunks - 1] + (size_t)__builtin_popcount(cd->mask[nchunks - 1].bits);
+                const size_t each = data->curveflags[i] == 3 ? sizeof(struct nuanimstepkey_s) : sizeof(struct nuanimkey2_s);
+                nw_le_once(ld->order, cd->keys, keys * each, 4);
+            }
+        }
         data->curves[i].curvedata = cd;
     }
     return data;
@@ -117,6 +126,9 @@ static struct NUSTATEANIM_s *nw_cut_stateanim(NwCutLoad *ld, void *field)
     NW_FILE_X(NUSTATEANIM_s, anim, p);
     size_t n = anim->count > 0 ? (size_t)anim->count : 0;
     anim->times = (float *)NW_CUT_PTR(ld, anim->times, n * 4);
+    if (anim->times) {
+        nw_le_once(ld->order, anim->times, n * 4, 4);
+    }
     anim->values = (unsigned char *)NW_CUT_PTR(ld, anim->values, n);
     return anim;
 }
@@ -140,6 +152,9 @@ static void nw_cut_cams(NwCutLoad *ld, struct NUGCUTSCENE_s *def)
     def->camdef = camdef;
     camdef->cutcams =
         (struct NUGCUTCAM_s *)NW_CUT_PTR(ld, camdef->cutcams, camdef->ncutcams * sizeof(nw_ps2_NUGCUTCAM_s));
+    for (unsigned i = 0; camdef->cutcams && i < camdef->ncutcams; i++) {
+        nw_le_once(ld->order, &camdef->cutcams[i].mtx, sizeof(struct numtx_s), 4);
+    }
     if (camdef->camanim) {
         camdef->camanim = nw_cut_anim2(ld, camdef->camanim);
     }
@@ -243,13 +258,16 @@ struct NUGCUTSCENE_s *NuGCutSceneLoad(char *name, union variptr_u *heap, union v
         NuErrorProlog(gcutscn_srcfile, 0x14C)(
             "Could not read from cutscene <fname>, either file is not there or the buffer may be full");
     }
-    NwCutLoad ld = { .base = heap->charptr, .size = (size_t)size, .file = name, .side = nw_heap_side() };
+    NwLeOnce order;
+    NwCutLoad ld = { .base = heap->charptr, .size = (size_t)size, .file = name, .side = nw_heap_side(),
+                     .order = &order };
     heap->charptr += size;
     nw_heap_side_own(ld.side, ld.base, heap->charptr);
     if (ld.size < sizeof(nw_ps2_NUGCUTSCENE_s)) {
         nw_cut_bad(&ld, "header", 0);
     }
     struct NUGCUTSCENE_s *def = NW_CUT_NEW(&ld, struct NUGCUTSCENE_s, 1);
+    nw_le_once_begin(&order, ld.base, ld.size);
     NW_FILE_X(NUGCUTSCENE_s, def, ld.base);
     if (def->version != 1) {
         NuErrorProlog(gcutscn_srcfile, 0x151)("Out of date version of cutscene <%s>, you have version <%d>", name,
@@ -273,5 +291,9 @@ struct NUGCUTSCENE_s *NuGCutSceneLoad(char *name, union variptr_u *heap, union v
         nw_cut_triggers(&ld, def);
     }
     def->bounds = (struct NUGCUTBBOX_s *)NW_CUT_PTR(&ld, def->bounds, sizeof(nw_ps2_NUGCUTBBOX_s));
+    if (def->bounds) {
+        nw_le_once(&order, def->bounds, sizeof(nw_ps2_NUGCUTBBOX_s), 4);
+    }
+    nw_le_once_end(&order);
     return def;
 }

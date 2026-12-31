@@ -1,0 +1,12 @@
+# A big-endian Linux build that qemu-ppc64 runs: the game's logic against the PC's (ps3/README.md).
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR ppc64)
+set(CMAKE_C_COMPILER powerpc64-linux-gnu-gcc)
+set(CMAKE_CXX_COMPILER powerpc64-linux-gnu-g++)
+set(CMAKE_C_FLAGS_INIT "-g1 -U_FORTIFY_SOURCE -fno-stack-protector -ffp-contract=off -fno-tree-vectorize -mcpu=970")
+set(CMAKE_CXX_FLAGS_INIT "-g1 -U_FORTIFY_SOURCE -fno-stack-protector -ffp-contract=off -fno-tree-vectorize -mcpu=970")
+set(CMAKE_FIND_ROOT_PATH /usr/powerpc64-linux-gnu)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_CROSSCOMPILING_EMULATOR "qemu-ppc64;-L;/usr/powerpc64-linux-gnu")

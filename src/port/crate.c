@@ -5,6 +5,7 @@
 #include "nu3d/nucamera.h"
 #include "nu3d/numtl.h"
 #include "numath/numtx.h"
+#include "port/le.h"
 
 /* Declared by no header. */
 void NuVec4MtxTransformVU0(struct nuvec4_s *dst, struct nuvec4_s *src, struct numtx_s *mtx);
@@ -34,7 +35,7 @@ void AddQuad3DrotXYZ(struct nuvec_s *pos, struct nuvec_s *shape, struct numtl_s 
         q[i].pos[3] = 1.0f;
         q[i].tex[0] = uvs[i * 2] * 4096.0f;
         q[i].tex[1] = uvs[i * 2 + 1] * 4096.0f;
-        memcpy(q[i].col, &colour, 4);
+        nw_le_copy(q[i].col, &colour, 4, 4);
     }
     rndrstream_3d = &mtl->rs;
     nw_rndr_verts(rndrstream_3d, NW_VERTS_GS, 6, &v);

@@ -1,0 +1,43 @@
+--- a/include/nu3d/nutex.h
++++ b/include/nu3d/nutex.h
+@@ -2,6 +2,7 @@
+ #define NU3D_NUTEX_H
+ 
+ #include "nu_types.h"
++#include "nu_port.h"
+ #include "nups2/ps2txtr.h"
+ 
+ /* Texture description (the GC version adds decal and linear; the PS2 one
+@@ -32,15 +33,32 @@ struct nutexslot_s {
+         u16 refcount;                 /* 0x18 */
+         s64 flags;                    /* 0x18 */
+         struct {
++#ifdef NW_BIG_ENDIAN_HOST
++            u64 unused : 46;
++            u64 native : 1;
++            u64 valid : 1;
++            u64 refbits : 16;
++#else
+             u64 refbits : 16;
+             u64 valid : 1;
+             u64 native : 1;
++#endif
+         };
+     };
+     struct nups2tex_s ps2tex;         /* 0x20 */
+     u8 pad0D0[0x10];                  /* 0xD0 */
+ }; /* 0xE0 */
+ 
++#ifdef NW_BIG_ENDIAN_HOST
++#define NW_REFCOUNT refbits
++#define NW_BMP_FIX(file, info) \
++    (NW_LE_FIX(&(file)->type, 2, 2), NW_LE_FIX(&(file)->size, 4, 4), NW_LE_FIX(&(file)->offbits, 4, 4), \
++     NW_LE_FIX((info), 12, 4), NW_LE_FIX(&(info)->planes, 4, 2))
++#else
++#define NW_REFCOUNT refcount
++#define NW_BMP_FIX(file, info) ((void)0)
++#endif
++
+ typedef struct BmpFileHeader {
+     u16 pad;                          /* 0x00 */
+     u16 type;                         /* 0x02 */

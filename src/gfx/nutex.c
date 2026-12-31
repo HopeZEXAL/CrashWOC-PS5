@@ -8,6 +8,7 @@
 #include "nu3d/nutex.h"
 #include "nucore/nuerror.h"
 #include "shim/shim.h"
+#include "port/le.h"
 
 #define nutex_srcfile "..\\nu2crash.ps2\\nu3d\\nutex.c"
 #define NUTEX_VALID 0x10000
@@ -38,16 +39,12 @@ static int NuTexFindFreeSlot(void)
 
 static int nw_rd32(const uint8_t *p)
 {
-    int v;
-    memcpy(&v, p, 4);
-    return v;
+    return (int)nw_le_rd32(p);
 }
 
 static int nw_rd16(const uint8_t *p)
 {
-    uint16_t v;
-    memcpy(&v, p, 2);
-    return v;
+    return nw_le_rd16(p);
 }
 
 static int nw_log2(int size)

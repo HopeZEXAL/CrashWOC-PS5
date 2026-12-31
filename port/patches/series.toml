@@ -64,3 +64,7 @@ reason = "The pause's picture keeps the whole frame's width (NW_PAUSE_FRAME) and
 [[concern]]
 name = "99-anim-delay"
 reason = "An animated instance still inside its start delay takes its first frame: retail leaves the time it is posed at unset, which on the Vita is a NaN and a crash (Bonzai Bonsai)."
+
+[[concern]]
+name = "15-byte-order"
+reason = "The files' little-endian numbers on a big-endian host (NW_LE_FIX), and flag words with the same bits on either."

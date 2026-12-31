@@ -5,6 +5,7 @@
 
 #include "nw_convert.h"
 #include "port/heap.h"
+#include "port/le.h"
 
 #define terrain_srcfile "..\\nu2crash.ps2\\gamelib\\terrain.c"
 #define NW_TER_LINK 0x12345678 /* a wall spline ReadTerrain links */
@@ -33,6 +34,82 @@ static _Noreturn void nw_ter_bad(const NwTerLoad *ld, const char *what, size_t o
     for (;;) {
     }
 }
+
+#if NW_BE
+/* crashdata (specterr.c): objects, each with its shapes. */
+static void nw_ter_special(char *p)
+{
+    enum { OBJECT = 16, SHAPE = 8 };
+    static const int words[4] = { 0, 4, 22, 5 }; /* none, sphere, box, cylinder */
+    nw_le_fix(p, 4, 4);
+    int32_t count = *(int32_t *)p;
+    p += 4;
+    for (int32_t i = 0; i < count; i++) {
+        nw_le_fix(p, 4, 4);
+        nw_le_fix(p + 4, 4, 2);
+        nw_le_fix(p + 8, 8, 4);
+        const int shapes = *(int16_t *)(p + 4);
+        p += OBJECT;
+        for (int j = 0; j < shapes; j++) {
+            nw_le_fix(p, SHAPE, 4);
+            const uint32_t type = *(uint32_t *)p;
+            p += SHAPE;
+            nw_le_fix(p, (size_t)words[type & 3] * 4, 4);
+            p += words[type & 3] * 4;
+        }
+    }
+}
+
+/* A .ter file the console's way round, once loaded: the directory, then what each of its records holds. */
+void nw_ter_big_endian(void *file);
+void nw_ter_big_endian(void *file)
+{
+    char *base = file;
+    nw_le_fix(base, 4, 4);
+    char *dir = base + 2 * (size_t)*(int32_t *)base;
+    nw_le_fix(dir, 4, 4);
+    const int32_t n = *(int32_t *)dir;
+    NwXCtx ctx = { 0 };
+    char *at = base + 4;
+    for (int32_t lp = 0; lp < n; lp++) {
+        nw_ps2_OffType rec;
+        OffType off;
+        memcpy(&rec, dir + 4 + lp * sizeof(off), sizeof(rec));
+        nw_x_OffType(&off, &rec, &ctx);
+        memcpy(dir + 4 + lp * sizeof(off), &off, sizeof(off));
+        char *p = at;
+        at += 2 * (ptrdiff_t)off.offset;
+        switch (off.type) {
+        case 0:
+        case 1:
+            for (;;) {
+                nw_le_fix(p, 2, 2);
+                if (*(int16_t *)p < 0) {
+                    break;
+                }
+                nw_le_fix(p + 2, 2, 2);
+                const int count = ((TerrainGroupType *)p)->count;
+                nw_le_fix(p + 4, 16, 4);
+                p += sizeof(TerrainGroupType);
+                for (int i = 0; i < count; i++, p += sizeof(tertype)) {
+                    nw_le_fix(p, offsetof(tertype, info), 4);
+                }
+            }
+            break;
+        case 2:
+            nw_le_fix(p, 4, 4);
+            if (*(int32_t *)p == NW_TER_LINK) {
+                nw_le_fix(p + 4, 4, 2);
+                nw_le_fix(p + 8, *(uint16_t *)(p + 4) * sizeof(struct nuvec_s), 4);
+            }
+            break;
+        case 3:
+            nw_ter_special(p);
+            break;
+        }
+    }
+}
+#endif
 
 static int32_t nw_ter_i32(const NwTerLoad *ld, size_t off, const char *what)
 {
@@ -73,6 +150,9 @@ s32 ReadTerrain(char *name, s32 situ, short **store, TerrainSetType *terrset)
     if (size == 0) {
         return -1;
     }
+#if NW_BE
+    nw_ter_big_endian(*store);
+#endif
     NwTerLoad ld = { .base = (char *)*store, .size = (size_t)size, .file = filename };
     int32_t dir = nw_ter_i32(&ld, 0, "directory");
     int32_t n = dir < 2 ? -1 : nw_ter_i32(&ld, 2 * (size_t)dir, "directory");

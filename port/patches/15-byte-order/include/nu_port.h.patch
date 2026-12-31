@@ -1,0 +1,39 @@
+--- a/include/nu_port.h
++++ b/include/nu_port.h
+@@ -264,4 +264,36 @@ float nw_menupaint_uv(int down, float at);
+ #define NW_KEEP_FRAME()
+ #endif
+ 
++/* The files' numbers are little-endian: turned round on a big-endian host (src/port/le.h), units of 2 or 4 bytes. */
++#ifdef NW_HOST
++void nw_le_file(void *p, int size, int unit);
++#define NW_LE_FIX(p, size, unit) nw_le_file((p), (size), (unit))
++#else
++#define NW_LE_FIX(p, size, unit)
++#endif
++
++/* Two fields read as one word, by name on a big-endian host. */
++#if defined(NW_HOST) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++#define NW_HOST_WORD(fields, word) (fields)
++#define NW_LOW_BYTE(p) ((unsigned char *)(p) + 3)
++#else
++#define NW_HOST_WORD(fields, word) (word)
++#define NW_LOW_BYTE(p) ((unsigned char *)(p))
++#endif
++
++/* A variable that retail's unit declares narrower than it is: the EE reads its low bytes. */
++#if defined(NW_HOST) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++#define NW_NARROW(narrow, full) full
++#else
++#define NW_NARROW(narrow, full) narrow
++#endif
++
++/* The order of a word's flags from its lowest bit, whatever the host's. */
++#if defined(NW_HOST) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++#define NW_BIG_ENDIAN_HOST 1
++#define NW_LE_RECORD __attribute__((scalar_storage_order("little-endian")))
++#else
++#define NW_LE_RECORD
++#endif
++
+ #endif /* NU_PORT_H */

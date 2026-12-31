@@ -1,5 +1,7 @@
 #include "data/convert.h"
 
+#include "port/le.h"
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,14 +26,14 @@ const NwType nw_type_void = { "void", 0, 1, 0, 1, NW_TYPE_OPAQUE, 0, 0, 0, 0 };
 static void x_fnptr(void *dst, const void *src, NwXCtx *ctx)
 {
     uint32_t addr;
-    memcpy(&addr, src, sizeof addr);
+    nw_le_copy(&addr, src, sizeof addr, 4);
     *(NwFuncPtr *)dst = nw_fn_in(ctx, addr, NULL);
 }
 
 static void xr_fnptr(void *dst, const void *src, NwXCtx *ctx)
 {
     uint32_t addr = nw_fn_out(ctx, *(const NwFuncPtr *)src, NULL);
-    memcpy(dst, &addr, sizeof addr);
+    nw_le_copy(dst, &addr, sizeof addr, 4);
 }
 
 static const NwSpan nw_fnptr_span = { 0, 0, 4, sizeof(NwFuncPtr), 1, NW_SPAN_SLOT, 0 };
@@ -44,8 +46,8 @@ static void convert(NwXCtx *ctx, const NwType *type, void *dst, const void *src,
 {
     ctx->depth = 0;
     nw_xpush(ctx, root, index);
-    if (type->flags & NW_TYPE_POD) {
-        memcpy(dst, src, type->ps2_size);
+    if (type->flags & NW_TYPE_POD && !(NW_BE && type->x)) {
+        nw_le_copy(dst, src, type->ps2_size, type->ps2_align);
     } else if (reverse ? type->xr : type->x) {
         (reverse ? type->xr : type->x)(dst, src, ctx);
     } else {

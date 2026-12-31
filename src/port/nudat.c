@@ -15,6 +15,7 @@
 #include "shim/shim.h"
 #include "vfs/dat.h"
 #include "vfs/rnc.h"
+#include "port/le.h"
 
 #define NW_NUDAT_FILES 20     /* datfiles[20] */
 #define NW_NUDAT_ARCHIVES 8   /* open at once; retail opens one at a time */
@@ -150,6 +151,7 @@ struct nudathdr_s *NuDatOpenEx(char *fname, char **mem, int *used, short mode)
         }
     }
     nw_nudat_wait(fh, mode);
+    nw_le_fix(hdr, sizeof(hdr), 4);
     /* retail retries the seek until it succeeds: an offset past the archive would spin forever */
     int total = NuFileOpenSize(fh);
     bool fits = got == (int)sizeof(hdr) && hdr[0] >= (int)sizeof(hdr) && hdr[0] <= total && hdr[1] > 0 &&
@@ -199,7 +201,7 @@ struct nudathdr_s *NuDatOpenEx(char *fname, char **mem, int *used, short mode)
         nufile_buffering_enabled = saved_buffering;
         return NULL;
     }
-    memcpy(&ndh->data[0], dir, 2 * sizeof(int));
+    nw_le_copy(&ndh->data[0], dir, 2 * sizeof(int), 4);
     for (uint32_t i = 0; i < slot->dat.count; i++) {
         const NwDatEntry *e = &slot->dat.entries[i];
         int *f = &ndh->data[2 + 4 * i];

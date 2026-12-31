@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import nwclang  # noqa: E402
 import nwunits  # noqa: E402
 import typedb  # noqa: E402
 
@@ -159,7 +160,8 @@ class Mirror:
         if want < have:
             raise GenError(f"{self.records[rid]['where']}: {rid} is aligned below its members "
                            "(packed records are not mirrored)")
-        return f" __attribute__((aligned({want})))" if want > have else ""
+        order = ' __attribute__((scalar_storage_order("little-endian")))' if nwclang.BIG else ""
+        return order + (f" __attribute__((aligned({want})))" if want > have else "")
 
     def body(self, rid: str, indent: str) -> list[str]:
         lines = []

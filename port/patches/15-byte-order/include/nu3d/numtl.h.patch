@@ -1,0 +1,11 @@
+--- a/include/nu3d/numtl.h
++++ b/include/nu3d/numtl.h
+@@ -30,7 +30,7 @@ struct numtlattrib_s {
+     unsigned int date : 1;
+     unsigned int datm : 1;
+     unsigned int pad : 25;
+-}; /* 0x8 */
++} NW_LE_RECORD; /* 0x8 */
+ 
+ /* Per-effect material parameter. */
+ union nufx_u {

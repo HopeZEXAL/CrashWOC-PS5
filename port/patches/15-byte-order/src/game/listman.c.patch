@@ -1,0 +1,55 @@
+--- a/src/game/listman.c
++++ b/src/game/listman.c
+@@ -18,6 +18,8 @@
+  * had 0x8000, which is wrong for this build.
+  */
+ 
++#include "nu_port.h"
++
+ struct nulnkhdr_s;
+ 
+ struct nulsthdr_s {
+@@ -93,7 +95,7 @@ struct nulnkhdr_s *NuLstAllocBefore(struct nulnkhdr_s *at) {
+         } else {
+             hdr->head = rv;
+         }
+-        *(unsigned int *)&rv->id = *(unsigned int *)&rv->id | 0x10000;
++        NW_HOST_WORD(rv->flags |= 1, *(unsigned int *)&rv->id = *(unsigned int *)&rv->id | 0x10000);
+         return rv + 1;
+     }
+     return 0;
+@@ -117,7 +119,7 @@ struct nulnkhdr_s *NuLstAllocAfter(struct nulnkhdr_s *at) {
+         } else {
+             hdr->tail = rv;
+         }
+-        *(unsigned int *)&rv->id = *(unsigned int *)&rv->id | 0x10000;
++        NW_HOST_WORD(rv->flags |= 1, *(unsigned int *)&rv->id = *(unsigned int *)&rv->id | 0x10000);
+         return rv + 1;
+     }
+     return 0;
+@@ -137,7 +139,7 @@ struct nulnkhdr_s *NuLstAlloc(struct nulsthdr_s *hdr) {
+         }
+         rv->prev = 0;
+         hdr->head = rv;
+-        *(unsigned int *)&rv->id = *(unsigned int *)&rv->id | 0x10000;
++        NW_HOST_WORD(rv->flags |= 1, *(unsigned int *)&rv->id = *(unsigned int *)&rv->id | 0x10000);
+         return rv + 1;
+     }
+     return 0;
+@@ -160,14 +162,14 @@ void NuLstFree(struct nulnkhdr_s *lnk) {
+     }
+     lnk->succ = hdr->free;
+     hdr->free = lnk;
+-    *(unsigned int *)&lnk->id = *(unsigned int *)&lnk->id & 0xFFFEFFFF;
++    NW_HOST_WORD(lnk->flags &= ~1, *(unsigned int *)&lnk->id = *(unsigned int *)&lnk->id & 0xFFFEFFFF);
+ }
+ 
+ struct nulnkhdr_s *NuLstGetByIdx(struct nulsthdr_s *hdr, int idx) {
+     struct nulnkhdr_s *lnk;
+ 
+     lnk = (struct nulnkhdr_s *)((char *)hdr + (hdr->elsize + (idx << 4) + 0x10));
+-    if (*(unsigned int *)&lnk->id & 0x10000) {
++    if (NW_HOST_WORD(lnk->flags & 1, *(unsigned int *)&lnk->id & 0x10000)) {
+         return lnk + 1;
+     }
+     return 0;

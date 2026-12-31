@@ -6,6 +6,7 @@
 
 #include "gfx/vif.h"
 #include "vfs/sha256.h"
+#include "port/le.h"
 
 #define NW_GSC_VERSION 6 /* scene_version */
 
@@ -20,9 +21,7 @@ static const uint32_t nw_gsc_known[] = {
 
 static uint32_t nw_rd32(const uint8_t *p)
 {
-    uint32_t v;
-    memcpy(&v, p, 4);
-    return v;
+    return nw_le_rd32(p);
 }
 
 /* Reading past the block's end clears ok. */
@@ -93,7 +92,7 @@ static bool nw_gsc_blob(NwGsc *g, uint32_t *cap, NwGscCur *c, uint32_t mtl, uint
         *cap = n;
     }
     uint32_t attrib[2];
-    memcpy(attrib, g->data + g->mtls + mtl * NW_GSC_MTL_SIZE + 0x16C, 8);
+    nw_le_copy(attrib, g->data + g->mtls + mtl * NW_GSC_MTL_SIZE + 0x16C, 8, 4);
     g->blobs[g->nblobs++] = (NwGscBlob){ c->pos, size, mtl, faceon, !faceon && NW_GSC_ATTRIB_OT(attrib) };
     nw_cur_skip(c, size);
     return true;
@@ -261,18 +260,18 @@ NwGscMtl nw_gsc_mtl(const NwGsc *g, uint32_t index)
 {
     const uint8_t *p = g->data + g->mtls + index * NW_GSC_MTL_SIZE;
     NwGscMtl m;
-    memcpy(m.attrib, p + 0x16C, 8);
-    memcpy(m.diffuse, p + 0x180, 12);
-    memcpy(&m.alpha, p + 0x1A0, 4);
-    memcpy(&m.tid, p + 0x1A4, 4);
-    memcpy(&m.k, p + 0x1AC, 2);
+    nw_le_copy(m.attrib, p + 0x16C, 8, 4);
+    nw_le_copy(m.diffuse, p + 0x180, 12, 4);
+    nw_le_copy(&m.alpha, p + 0x1A0, 4, 4);
+    nw_le_copy(&m.tid, p + 0x1A4, 4, 4);
+    nw_le_copy(&m.k, p + 0x1AC, 2, 2);
     m.l = p[0x1AE];
     m.umode = p[0x1AF] & 15;
     m.vmode = p[0x1AF] >> 4;
-    memcpy(&m.du, p + 0x1B0, 4);
-    memcpy(&m.dv, p + 0x1B4, 4);
-    memcpy(&m.su, p + 0x1B8, 4);
-    memcpy(&m.sv, p + 0x1BC, 4);
+    nw_le_copy(&m.du, p + 0x1B0, 4, 4);
+    nw_le_copy(&m.dv, p + 0x1B4, 4, 4);
+    nw_le_copy(&m.su, p + 0x1B8, 4, 4);
+    nw_le_copy(&m.sv, p + 0x1BC, 4, 4);
     return m;
 }
 
@@ -280,9 +279,9 @@ NwGscInst nw_gsc_inst(const NwGsc *g, uint32_t index)
 {
     const uint8_t *p = g->data + g->insts + index * NW_GSC_INST_SIZE;
     NwGscInst inst;
-    memcpy(inst.mtx, p, 64);
-    memcpy(&inst.objid, p + 0x40, 4);
-    memcpy(&inst.flags, p + 0x44, 4);
+    nw_le_copy(inst.mtx, p, 64, 4);
+    nw_le_copy(&inst.objid, p + 0x40, 4, 4);
+    nw_le_copy(&inst.flags, p + 0x44, 4, 4);
     return inst;
 }
 

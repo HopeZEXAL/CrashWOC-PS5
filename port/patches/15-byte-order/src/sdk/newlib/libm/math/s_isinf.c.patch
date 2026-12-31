@@ -1,0 +1,16 @@
+--- a/src/sdk/newlib/libm/math/s_isinf.c
++++ b/src/sdk/newlib/libm/math/s_isinf.c
+@@ -11,8 +11,13 @@ typedef int int32_t;
+ typedef union {
+     double value;
+     struct {
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++        u_int32_t msw;
++        u_int32_t lsw;
++#else
+         u_int32_t lsw;
+         u_int32_t msw;
++#endif
+     } parts;
+ } ieee_double_shape_type;
+ 

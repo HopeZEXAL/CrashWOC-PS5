@@ -1,0 +1,36 @@
+--- a/src/game/visidat.c
++++ b/src/game/visidat.c
+@@ -141,6 +141,33 @@ struct visidata_s *visiLoadData(char *fname, struct nugscn_s *sc, union variptr_
+     vd = 0;
+     fdatabase.voidptr = NuFileLoad(fname);
+     if (fdatabase.voidptr != 0) {
++#ifdef NW_BIG_ENDIAN_HOST
++        /* counts, points and associations are words up to the spline names */
++        {
++            s32 *w = fdatabase.s32;
++            s32 left;
++            NW_LE_FIX(w, 4, 4);
++            left = *w;
++            w++;
++            if (left < 0) {
++                NW_LE_FIX(w, 4, 4);
++                left = *w++;
++            }
++            for (; left > 0; left--) {
++                NW_LE_FIX(w, 4, 4);
++                n = *w++ * 3;
++                NW_LE_FIX(w, n * 4, 4);
++                w += n;
++            }
++            NW_LE_FIX(w, 4, 4);
++            n = *w++ * 4;
++            NW_LE_FIX(w, n * 4, 4);
++            w += n;
++            if (fdatabase.s32[0] < 0) {
++                NW_LE_FIX(w, 4, 4);
++            }
++        }
++#endif
+         fdata.s32 = fdatabase.s32 + 1;
+         vd = buff->voidptr;
+         buff->intaddr += sizeof(struct visidata_s);

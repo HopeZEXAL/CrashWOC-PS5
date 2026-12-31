@@ -21,6 +21,7 @@
 #include "numath/nuvec.h"
 #include "nups2/nups2types.h"
 #include "port/wide.h"
+#include "port/le.h"
 
 int NuPs2ScreenSwap(int vsync);
 void NuCameraSet(struct nucamera_s *cam);
@@ -295,7 +296,7 @@ static void nw_water_vertex(NwVuSpriteVertex *v, int x, int y, int z, float s, f
     v->pos[3] = 1.0f;
     v->tex[0] = s * 4096.0f;
     v->tex[1] = t * 4096.0f;
-    memcpy(v->col, &colour, 4);
+    nw_le_copy(v->col, &colour, 4, 4);
 }
 
 static void nw_water_stream(struct numtl_s *mtl)
@@ -529,7 +530,7 @@ void NuRndrClear(int flags, int colour, float depth)
         NuRndrStreamFlush();
     }
     NwCmd *c = nw_rndr_cmd(rndrstream_system, NW_CMD_CLEAR);
-    memcpy(c->clear.rgba, &colour, 4);
+    nw_le_copy(c->clear.rgba, &colour, 4, 4);
     c->clear.z = (uint32_t)(int)((1.0f - depth) * 8388607.0f);
     c->clear.mask = (flags & 3) == 1 || (flags & 3) == 2 ? flags & 3 : 3;
 }
@@ -547,7 +548,7 @@ static void nw_rndr_rect(int x, int y, int width, int height, int colour, struct
     c->rect.xy[2] = x + width;
     c->rect.xy[3] = y + height;
     memcpy(c->rect.st, st, sizeof(c->rect.st));
-    memcpy(c->rect.rgba, &colour, 4);
+    nw_le_copy(c->rect.rgba, &colour, 4, 4);
 }
 
 /* A rect short of the screen's width is laid out on retail's 640-wide screen, at a wider one's centre. */
@@ -581,7 +582,7 @@ NwVuSpriteVertex *nw_rndr_rect3d_quad(NwVuSpriteVertex *v, int x, int y, int wid
         q[k].pos[3] = 1.0f;
         q[k].tex[0] = uv[k & 1 ? 2 : 0] * 4096.0f;
         q[k].tex[1] = uv[k & 2 ? 3 : 1] * 4096.0f;
-        memcpy(q[k].col, &colour, 4);
+        nw_le_copy(q[k].col, &colour, 4, 4);
     }
     return nw_rndr_quad(v, q);
 }
@@ -862,7 +863,7 @@ static NwVuSpriteVertex *nw_rndr_tc1_quad(NwVuSpriteVertex *v, const struct nuvt
         c[k].pos[2] = q[k].pnt.z;
         c[k].tex[0] = (float)(int)(q[k].tc[0] * 4096.0f);
         c[k].tex[1] = (float)(int)(q[k].tc[1] * 4096.0f);
-        memcpy(c[k].col, &q[k].diffuse, 4);
+        nw_le_copy(c[k].col, &q[k].diffuse, 4, 4);
     }
     return nw_rndr_quad(v, c);
 }

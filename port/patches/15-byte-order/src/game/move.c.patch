@@ -1,0 +1,29 @@
+--- a/src/game/move.c
++++ b/src/game/move.c
+@@ -1651,7 +1651,7 @@ void MoveFIREENGINE(struct creature_s *plr, struct nupad_s *pad) {
+         switch (plr->jump) {
+         case 0:
+             if ((plr->obj.ground != 0 || plr->allow_jump != 0) && plr->target == 0 &&
+-                (*(u32 *)&plr->fire_action & 0xFFFF0000) == 0 && plr->obj.transporting == 0) {
++                NW_HOST_WORD(plr->fire | plr->tap, *(u32 *)&plr->fire_action & 0xFFFF0000) == 0 && plr->obj.transporting == 0) {
+                 plr->jump_type = 1;
+                 plr->jump_frames = minfo->JUMPFRAMES0;
+                 plr->jump_hold = 0;
+@@ -2397,7 +2397,7 @@ void MoveMECH(struct creature_s *plr, struct nupad_s *pad) {
+         switch (plr->jump) {
+         case 0:
+             if ((plr->obj.ground != 0 || plr->allow_jump != 0) && plr->target == 0 &&
+-                (*(u32 *)&plr->fire_action & 0xFFFF0000) == 0 && plr->obj.transporting == 0) {
++                NW_HOST_WORD(plr->fire | plr->tap, *(u32 *)&plr->fire_action & 0xFFFF0000) == 0 && plr->obj.transporting == 0) {
+                 if (plr->obj.pad_speed == 0.0f) {
+                     plr->jump_type = 2;
+                     plr->jump_frames = minfo->JUMPFRAMES2;
+@@ -2462,7 +2462,7 @@ void MoveMECH(struct creature_s *plr, struct nupad_s *pad) {
+             plr->fire_action = 0x5C;
+             plr->tap = 10;
+             GameSfx(0x30, &plr->obj.pos);
+-        } else if ((*(u32 *)&plr->fire_action & 0xFFFF0000) == 0) {
++        } else if (NW_HOST_WORD(plr->fire | plr->tap, *(u32 *)&plr->fire_action & 0xFFFF0000) == 0) {
+             old = plr->fire_action;
+             if (plr->obj.target_yrot >= 0xE3A) {
+                 action = 0x60;

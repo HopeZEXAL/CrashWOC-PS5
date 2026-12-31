@@ -11,6 +11,7 @@
 #include "port/heap.h"
 #include "port/nuhgobj.h"
 #include "port/xfile.h"
+#include "port/le.h"
 
 #define nuhgobj_srcfile "..\\nu2crash.ps2\\nu3d\\nuhgobj.c"
 #define NW_GHG_VERSION 0 /* nughg_version */
@@ -71,6 +72,7 @@ typedef struct NwGhgLoad {
     struct NUHGOBJ_s *hobj;
     NwGhg *g;
     NwHeapSide *side;
+    NwLeOnce order;
 } NwGhgLoad;
 
 uint32_t nw_ghg_count(void)
@@ -118,9 +120,15 @@ static char *nw_ghg_at(const NwGhgLoad *ld, int32_t off, size_t size)
 
 static int32_t nw_ghg_int(const NwGhgLoad *ld, int32_t off)
 {
-    int32_t v;
-    memcpy(&v, nw_ghg_at(ld, off, 4), 4);
-    return v;
+    return (int32_t)nw_le_rd32(nw_ghg_at(ld, off, 4));
+}
+
+/* Records the host reads in place. */
+static void *nw_ghg_place(NwGhgLoad *ld, int32_t off, size_t size, size_t unit)
+{
+    char *p = nw_ghg_at(ld, off, size);
+    nw_le_once(&ld->order, p, size, unit);
+    return p;
 }
 
 static void nw_ghg_gpu(NwGhgLoad *ld, void *obj, bool ok, NwGpuOp upload, NwGpuOp free)
@@ -149,7 +157,7 @@ static struct nugeom_s *nw_ghg_geoms(NwGhgLoad *ld, int32_t off)
     struct nugeom_s *first = NULL, **link = &first;
     for (size_t n = 0; off; n++) {
         int32_t rec[4];
-        memcpy(rec, nw_ghg_at(ld, off, sizeof(rec)), sizeof(rec));
+        nw_le_copy(rec, nw_ghg_at(ld, off, sizeof(rec)), sizeof(rec), 4);
         if (rec[1] < 0 || rec[1] >= ld->hobj->nummtl || n > ld->size / sizeof(rec)) {
             NuErrorProlog(nuhgobj_srcfile, 0x622)("\"%s\": geom at 0x%x of material %d", ld->file, off, rec[1]);
         }
@@ -221,7 +229,7 @@ static void nw_ghg_layers(NwGhgLoad *ld, const struct nughgheader_s *h)
     for (int i = 0; i < hobj->num_layers; i++) {
         struct nughglayer_s f;
         struct NULAYERDATA_s *layer = &hobj->layers[i];
-        memcpy(&f, nw_ghg_at(ld, h->layers + i * (int32_t)sizeof(f), sizeof(f)), sizeof(f));
+        nw_le_copy(&f, nw_ghg_at(ld, h->layers + i * (int32_t)sizeof(f), sizeof(f)), sizeof(f), 4);
         layer->name = f.name ? nw_ghg_at(ld, f.name, 1) : NULL;
         layer->gobjs = f.gobjs ? nw_ghg_joint_gobjs(ld, f.gobjs) : NULL;
         layer->skin_gobj = f.skin_object ? nw_ghg_gobjs(ld, f.skin_object) : NULL;
@@ -271,8 +279,8 @@ static void nw_ghg_joints(NwGhgLoad *ld, const struct nughgheader_s *h)
     hobj->string_table_size = h->string_table_size;
     hobj->num_joints = (u8)h->num_joints;
     hobj->joints = NW_GHG_NEW(ld, struct NUJOINTDATA_s, hobj->num_joints);
-    hobj->T = (struct numtx_s *)nw_ghg_at(ld, h->T, hobj->num_joints * sizeof(struct numtx_s));
-    hobj->INV_WT = (struct numtx_s *)nw_ghg_at(ld, h->INV_WT, hobj->num_joints * sizeof(struct numtx_s));
+    hobj->T = (struct numtx_s *)nw_ghg_place(ld, h->T, hobj->num_joints * sizeof(struct numtx_s), 4);
+    hobj->INV_WT = (struct numtx_s *)nw_ghg_place(ld, h->INV_WT, hobj->num_joints * sizeof(struct numtx_s), 4);
     hobj->num_joint_ixs = (u8)h->num_joint_ixs;
     hobj->joint_ixs = (u8 *)nw_ghg_at(ld, h->joint_ixs, hobj->num_joint_ixs);
     for (int i = 0; i < hobj->num_joints; i++) {
@@ -308,6 +316,9 @@ static void nw_ghg_collide(NwGhgLoad *ld, const struct nughgheader_s *h)
             struct NUCOLLISIONHDR_s *e = &collide->entries[i];
             NW_FILE_X(NUCOLLISIONHDR_s, e, nw_ghg_at(ld, entries + (int32_t)i * 8, sizeof(nw_ps2_NUCOLLISIONHDR_s)));
             e->data = nw_ghg_at(ld, NW_FILE_IX(e->data), 0);
+            if (e->type == 1) {
+                nw_ghg_place(ld, (int32_t)((char *)e->data - ld->base), offsetof(struct NUCOLLISIONSPHERE_s, joint), 4);
+            }
         }
     }
     if (h->shadow) {
@@ -322,12 +333,12 @@ static void nw_ghg_collide(NwGhgLoad *ld, const struct nughgheader_s *h)
                 break;
             }
             if (shadow->nellipsoids) {
-                shadow->ellipsoids = (struct NUELLIPSOID_s *)nw_ghg_at(ld, NW_FILE_IX(shadow->ellipsoids),
-                                                                       shadow->nellipsoids * 0x30u);
+                shadow->ellipsoids = (struct NUELLIPSOID_s *)nw_ghg_place(ld, NW_FILE_IX(shadow->ellipsoids),
+                                                                          shadow->nellipsoids * 0x30u, 4);
             }
             if (shadow->ncylinders) {
-                shadow->cylinders = (struct NUCYLINDER_s *)nw_ghg_at(ld, NW_FILE_IX(shadow->cylinders),
-                                                                     shadow->ncylinders * 0x40u);
+                shadow->cylinders = (struct NUCYLINDER_s *)nw_ghg_place(ld, NW_FILE_IX(shadow->cylinders),
+                                                                        shadow->ncylinders * 0x40u, 4);
             }
             if (shadow->nshadow_meshes) {
                 int32_t meshes = NW_FILE_IX(shadow->shadow_meshes);
@@ -337,6 +348,19 @@ static void nw_ghg_collide(NwGhgLoad *ld, const struct nughgheader_s *h)
                     NW_FILE_X(NUSHADOWMESH_s, mesh, nw_ghg_at(ld, meshes + m * 8, sizeof(nw_ps2_NUSHADOWMESH_s)));
                     mesh->vert_counts = (struct nushadowvtx_s *)nw_ghg_at(ld, NW_FILE_IX(mesh->vert_counts), 0x10);
                     mesh->normal_counts = (struct nushadowvtx_s *)nw_ghg_at(ld, NW_FILE_IX(mesh->normal_counts), 0x10);
+#if NW_BE
+                    /* faces in the first vertex's fourth word, each one's vertices in its normal's */
+                    const int32_t at = (int32_t)((char *)mesh->normal_counts - ld->base);
+                    const int32_t verts = (int32_t)((char *)mesh->vert_counts - ld->base);
+                    nw_ghg_place(ld, verts, 0x10, 4);
+                    const size_t faces = nw_ghg_count_ok(ld, mesh->vert_counts->count, 1);
+                    nw_ghg_place(ld, at, faces * 0x10, 4);
+                    size_t nverts = 0;
+                    for (size_t k = 0; k < faces; k++) {
+                        nverts += nw_ghg_count_ok(ld, mesh->normal_counts[k].count, 1);
+                    }
+                    nw_ghg_place(ld, verts, nverts * 0x10, 4);
+#endif
                 }
             }
         }
@@ -356,7 +380,7 @@ static char *nw_ghg_texanims(NwGhgLoad *ld, const struct nughgheader_s *h, char 
         struct nutexanim_s *anim = &hobj->texanims[i];
         NW_FILE_X(nutexanim_s, anim, nw_ghg_at(ld, h->texanims + i * 0x20, sizeof(nw_ps2_nutexanim_s)));
         int mtl = NW_FILE_IX(anim->mtl);
-        anim->tids = (short *)nw_ghg_at(ld, NW_FILE_IX(anim->tids), anim->numtids * sizeof(short));
+        anim->tids = (short *)nw_ghg_place(ld, NW_FILE_IX(anim->tids), anim->numtids * sizeof(short), 2);
         anim->prev = 0;
         anim->succ = 0;
         if (mtl < 0 || mtl >= hobj->nummtl) {
@@ -390,7 +414,8 @@ static struct NUHGOBJ_s *nw_ghg_parse(union variptr_u *buffer, char *base, int s
 {
     NwGhgLoad ld = { .base = base, .size = (size_t)size, .file = file };
     struct nughgheader_s h;
-    memcpy(&h, nw_ghg_at(&ld, 0, sizeof(h)), sizeof(h));
+    nw_le_copy(&h, nw_ghg_at(&ld, 0, sizeof(h)), sizeof(h), 4);
+    nw_le_once_begin(&ld.order, base, (size_t)size);
     if (h.version < NW_GHG_VERSION) {
         NuErrorProlog(nuhgobj_srcfile, 0x61D)("GHG file is out of date - needs to be reconverted (FILE VER:%d SYS "
                                               "VER:%d)", h.version, NW_GHG_VERSION);
@@ -423,6 +448,7 @@ static struct NUHGOBJ_s *nw_ghg_parse(union variptr_u *buffer, char *base, int s
     nw_ghg_collide(&ld, &h);
     char *ptr = at + sizeof(nw_ps2_NUHGOBJ_s);
     ptr = nw_ghg_texanims(&ld, &h, ptr);
+    nw_le_once_end(&ld.order);
     buffer->charptr = (char *)(((uintptr_t)ptr + 0xF) & ~(uintptr_t)0xF);
     nw_heap_side_own(ld.side, base, buffer->charptr);
     if (nw_nghgs == nw_ghgcap) {

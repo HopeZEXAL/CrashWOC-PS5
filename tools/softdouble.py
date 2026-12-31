@@ -148,7 +148,22 @@ def split(args: list[str]) -> tuple[str, str]:
     return obj, src
 
 
+def rename_host(cc: str, args: list[str]) -> int:
+    """GCC: no IR to rewrite, so the object's undefined C runtime functions are renamed."""
+    obj, _src = split(args)
+    r = subprocess.run([cc, *args])
+    if r.returncode:
+        return r.returncode
+    tool = re.sub(r"(gcc|g\+\+|cc)(\.exe)?$", "", cc)
+    names = subprocess.run([tool + "nm", "-u", obj], capture_output=True, text=True, check=True).stdout.split()
+    redefine = [f"--redefine-sym={n}={'.' if n[0] == '.' else ''}nw_host_{n.lstrip('.')}"
+                for n in names if n.lstrip(".") in HOST]
+    return subprocess.run([tool + "objcopy", *redefine, obj]).returncode if redefine else 0
+
+
 def main(argv: list[str]) -> int:
+    if argv and argv[0] == "--gcc":
+        return rename_host(argv[1], argv[2:])
     if len(argv) < 2:
         raise SystemExit("usage: softdouble.py <clang> <args...> -o <obj> -c <src>")
     native = argv[0] == "--native-float"
