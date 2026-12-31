@@ -13,6 +13,7 @@
 #include "gfx/vif.h"
 #include "gpu.h"
 #include "platform/log.h"
+#include "rsx_heap.h"
 #include "shaders.h"
 #include "trace.h"
 
@@ -96,13 +97,13 @@ const char *nv_rsx_mode(void)
     return g.mode;
 }
 
-uint32_t nv_rsx_free(void)
+/* What the pictures left of the RSX's memory, in one piece, for rsx_heap.h. */
+static bool nv_heap_open(void)
 {
-    /* The heap tells nobody: the largest block there is. */
     uint32_t lo = 0, hi = g.local_size;
-    while (hi - lo > 1u << 20) {
+    while (hi - lo > 64u << 10) { /* PSL1GHT's heap tells nobody how large its largest block is */
         const uint32_t mid = lo + (hi - lo) / 2;
-        void *p = rsxMalloc(mid);
+        void *p = rsxMemalign(NV_HEAP_UNIT, mid);
         if (p) {
             rsxFree(p);
             lo = mid;
@@ -110,7 +111,8 @@ uint32_t nv_rsx_free(void)
             hi = mid;
         }
     }
-    return lo;
+    void *all = lo ? rsxMemalign(NV_HEAP_UNIT, lo) : NULL;
+    return all && nv_heap_init((uint32_t)(uintptr_t)all, lo);
 }
 
 static uint32_t nv_address(const void *p)
@@ -348,14 +350,31 @@ void nv_rsx_show_again(void)
 
 /* ---- the renderer's */
 
-static void *nv_local(uint32_t align, size_t size)
+static void *nv_local(size_t size)
 {
-    void *mem = rsxMemalign(align, (uint32_t)((size + align - 1) & ~(size_t)(align - 1)));
+    void *mem = (void *)(uintptr_t)nv_heap_alloc((uint32_t)size);
     if (!mem && !g.full) {
         g.full = true;
-        nw_log_error(NW_LOG_GFX, "graphics memory is full (%u KB asked for; reported once)", (unsigned)(size >> 10));
+        NvHeapState state;
+        nv_heap_state(&state);
+        nw_log_error(NW_LOG_GFX, "graphics memory is full (%u KB asked for, %u MB free, %u KB in one piece; reported once)",
+                     (unsigned)(size >> 10), (unsigned)(state.free >> 20), (unsigned)(state.largest >> 10));
     }
     g.written = true;
+    return mem;
+}
+
+/* What goes to the RSX's memory is made here and copied in one go: that memory has no cache. */
+static void *nv_staging(size_t size)
+{
+    static void *mem;
+    static size_t cap;
+    if (size > cap) {
+        SDL_free(mem);
+        cap = SDL_max(size, (size_t)512 * 1024);
+        mem = SDL_malloc(cap);
+        cap = mem ? cap : 0;
+    }
     return mem;
 }
 
@@ -363,6 +382,9 @@ bool nv_gpu_init(void)
 {
     if (g.ready) {
         return true;
+    }
+    if (!nv_heap_open()) {
+        return false;
     }
     for (int i = 0; i < NV_VS_COUNT; i++) {
         uint32_t size;
@@ -376,7 +398,7 @@ bool nv_gpu_init(void)
         void *code;
         const rsxFragmentProgram *fs = (const rsxFragmentProgram *)(const void *)nv_fragment_programs[i];
         rsxFragmentProgramGetUCode(fs, &code, &size);
-        void *mem = nv_local(64, size);
+        void *mem = nv_local(size);
         if (!mem) {
             return false;
         }
@@ -386,8 +408,8 @@ bool nv_gpu_init(void)
     }
     static const float corners[4][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
     static const uint8_t quad[6] = { 0, 1, 2, 1, 3, 2 };
-    g.corners = nv_local(128, sizeof(corners));
-    g.quads = nv_local(128, NV_MAX_VERTS / 4 * 6 * 2);
+    g.corners = nv_local(sizeof(corners));
+    g.quads = nv_local(NV_MAX_VERTS / 4 * 6 * 2);
     if (!g.corners || !g.quads) {
         return false;
     }
@@ -396,13 +418,15 @@ bool nv_gpu_init(void)
         g.quads[i] = (uint16_t)(i / 6 * 4 + quad[i % 6]);
     }
     g.ready = true;
-    nw_log_info(NW_LOG_GFX, "RSX: %s, %u MB for textures and meshes", g.mode, (unsigned)(nv_rsx_free() >> 20));
+    NvHeapState state;
+    nv_heap_state(&state);
+    nw_log_info(NW_LOG_GFX, "RSX: %s, %u MB for textures and meshes", g.mode, (unsigned)(state.free >> 20));
     return true;
 }
 
 unsigned nv_gpu_buffer(const void *data, size_t size)
 {
-    void *mem = nv_local(128, size);
+    void *mem = nv_local(size);
     if (mem) {
         memcpy(mem, data, size);
     }
@@ -415,17 +439,17 @@ unsigned nv_gpu_indices(const uint32_t *idx, uint32_t n, uint32_t nverts)
         nw_log_warn(NW_LOG_GFX, "a mesh of %u vertices is not drawn", (unsigned)nverts);
         return 0;
     }
-    uint16_t *mem = nv_local(128, (size_t)n * 2);
-    for (uint32_t i = 0; mem && i < n; i++) {
-        mem[i] = (uint16_t)idx[i];
+    uint16_t *made = nv_staging((size_t)n * 2);
+    for (uint32_t i = 0; made && i < n; i++) {
+        made[i] = (uint16_t)idx[i];
     }
-    return nv_address(mem);
+    return made ? nv_gpu_buffer(made, (size_t)n * 2) : 0;
 }
 
 void nv_gpu_buffer_free(unsigned buffer)
 {
     if (buffer) {
-        rsxFree((void *)(uintptr_t)buffer);
+        nv_heap_free(buffer);
     }
 }
 
@@ -470,7 +494,8 @@ unsigned nv_gpu_texture(const NwTex *t, const NwTex *clut)
         levels++;
     }
     NvTexture *tex = SDL_calloc(1, sizeof(*tex));
-    uint32_t *mem = tex ? nv_local(128, (size_t)texels * 4) : NULL;
+    uint32_t *made = tex ? nv_staging((size_t)texels * 4) : NULL;
+    void *mem = made ? nv_local((size_t)texels * 4) : NULL;
     if (!mem) {
         SDL_free(tex);
         return 0;
@@ -480,7 +505,7 @@ unsigned nv_gpu_texture(const NwTex *t, const NwTex *clut)
         palette[i] = nv_argb((clut ? clut : t)->clut[i], t->tcc);
     }
     static uint32_t xs[4096], ys[4096];
-    uint32_t *out = mem;
+    uint32_t *out = made;
     for (uint32_t l = 0; l < levels; l++) {
         const uint32_t w = t->levels[l].width, h = t->levels[l].height;
         const uint8_t *in = t->levels[l].texels;
@@ -497,6 +522,7 @@ unsigned nv_gpu_texture(const NwTex *t, const NwTex *clut)
         }
         out += w * h;
     }
+    memcpy(mem, made, (size_t)texels * 4);
     tex->mem = mem;
     tex->levels = (uint8_t)levels;
     tex->gcm.format = GCM_TEXTURE_FORMAT_A8R8G8B8 | (swizzled ? GCM_TEXTURE_FORMAT_SWZ : GCM_TEXTURE_FORMAT_LIN);
@@ -519,7 +545,7 @@ void nv_gpu_texture_free(unsigned tex)
 {
     NvTexture *t = (NvTexture *)(uintptr_t)tex;
     if (t) {
-        rsxFree(t->mem);
+        nv_heap_free(nv_address(t->mem));
         SDL_free(t);
     }
 }

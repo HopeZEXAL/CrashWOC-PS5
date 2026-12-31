@@ -34,6 +34,7 @@
 #include "port/stub.h"
 #include "port/wide.h"
 #include "render.h"
+#include "rsx_heap.h"
 #include "screen.h"
 #include "shim/shim.h"
 #include "vfs/extract.h"
@@ -443,6 +444,10 @@ static void nw_vt_measure(bool drawn)
                         (double)parts[NV_TIME_PARTICLES] / each, (double)parts[NV_TIME_VERTS] / each,
                         (double)gpu / 1000.0 / drawn_since);
         }
+        NvHeapState rsx;
+        nv_heap_state(&rsx);
+        nw_log_info(NW_LOG_GFX, "  graphics memory: %u MB in %u pieces, %u MB free in %u, the largest %u MB", (unsigned)(rsx.used >> 20),
+                    (unsigned)rsx.pieces, (unsigned)(rsx.free >> 20), (unsigned)rsx.holes, (unsigned)(rsx.largest >> 20));
         int busy = 0, steps = 0, scene = 0;
         const int games = nw_ps2video_busy(&busy, &steps, &scene);
         if (games) {

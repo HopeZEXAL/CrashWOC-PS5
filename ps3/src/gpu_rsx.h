@@ -18,7 +18,4 @@ const char *nv_rsx_mode(void);
 void nv_rsx_show_again(void);
 /* Where the RSX is, for trace.c. */
 void nv_rsx_state(char *out, size_t size);
-/* The graphics memory left, in bytes. */
-uint32_t nv_rsx_free(void);
-
 #endif

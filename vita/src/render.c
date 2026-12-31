@@ -2096,12 +2096,17 @@ bool nv_render_frame(void)
     const NwPacket *p = nw_packet_take();
     uint32_t njobs = nw_gpu_take(p ? p->seq : 0, &nv.jobs, &nv.jobcap);
     bool idle = false;
+    const uint64_t jobs = SDL_GetTicksNS();
     for (uint32_t i = 0; i < njobs; i++) {
         if (nv.jobs[i].op >= NW_GPU_FREE_MESH && nv.jobs[i].op != NW_GPU_FREE_HOST && !idle) {
             nv_gpu_idle();
             idle = true;
         }
         nv_job(&nv.jobs[i]);
+    }
+    const uint64_t took = njobs ? SDL_GetTicksNS() - jobs : 0;
+    if (took > 250 * SDL_NS_PER_MS) {
+        nw_log_warn(NW_LOG_GFX, "%u meshes and textures to load or free took %u ms", (unsigned)njobs, (unsigned)(took / SDL_NS_PER_MS));
     }
     if (!p || p->seq == nv.seq) {
         return false;

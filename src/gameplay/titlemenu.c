@@ -134,6 +134,12 @@ typedef struct MarkTrack {
     struct nuvec_s mid;
 } MarkTrack;
 
+/* In the mask's bytes, where NuAnimCurve2CalcVal counts: its word is the other way round on a big-endian processor. */
+static void title_key_at(union nuanimmask_u *mask, int frame)
+{
+    mask[(frame - 1) >> 5].bytes[(frame - 1) >> 3 & 3] |= (unsigned char)(1u << ((frame - 1) & 7));
+}
+
 static struct NUHGOBJ_s *mark_model(void)
 {
     for (int i = 0; i < ghg_inst_count; i++) {
@@ -391,7 +397,7 @@ static struct nuanimdata2_s *mark_anim(struct NUHGOBJ_s *obj, struct NUGCUTCHAR_
     }
     /* A key at frame f is bit (f - 1) % 32 of chunk (f - 1) / 32. */
     for (int n = 0; n < nkeys; n++) {
-        mask[(frames[n] - 1) >> 5].bits |= 1u << ((frames[n] - 1) & 31);
+        title_key_at(mask, frames[n]);
     }
     for (int ch = 0, run = 0; ch < nchunks; ch++) {
         ixs[ch] = (unsigned short)run;
@@ -618,11 +624,6 @@ static void menu_hide(struct NUGCUTSCENE_s *def, struct NUGCUTCHARSYS_s *sys)
             loc->locators[i].flags |= MENU_LOCATOR_OFF;
         }
     }
-}
-
-static void title_key_at(union nuanimmask_u *mask, int frame)
-{
-    mask[(frame - 1) >> 5].bits |= 1u << ((frame - 1) & 31);
 }
 
 static int title_count(const union nuanimmask_u *mask, unsigned short *ixs, int nchunks)
