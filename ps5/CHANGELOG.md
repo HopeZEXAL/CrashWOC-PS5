@@ -5,6 +5,18 @@ CrashWOC-Vita's do: 0.15 was published as v1.0 and 0.16 as v1.1.
 
 ## Next release
 
+## 0.20 (test build)
+
+From CrashWOC-Vita 0.45 and 0.46.
+
+- **New:** Restart Level in the pause menu starts the level again from the beginning, with a yes or no first. Crates and
+  gems start over; fruit and lives stay as they are. It is not there in the Warp Room, and time trials keep their own.
+- **New:** once your best time beats platinum, the time to beat at the top of a time trial is your own record, in green with
+  your name. If you miss it, platinum's, gold's and sapphire's follow as before. Relic Time to Beat turns it off too.
+- **New:** Options > Gameplay > Auto-Collect Fruit: the wumpa fruit of a broken crate comes straight to you, where most of it
+  drops to the ground in the original. Off to start with.
+- Bug reports point at the repository's new name, CrashWOC-NuWorld-Ports.
+
 ## 0.19 (test build)
 
 What only a PC has is out of sight. The same switch (NW_CONSOLE) covers CrashWOC-Vita and CrashWOC-Switch, so the
