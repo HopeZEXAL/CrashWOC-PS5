@@ -1,0 +1,43 @@
+/* The renderer's fragment programs: TEX a texture, FX as NV_FX_* in gpu_rsx.c. None has a uniform, as the RSX keeps
+ * those in the program; the alpha test is the RSX's own. */
+#define NONE 0
+#define MIX 1
+#define DIM 2
+#define ALPHA 3
+#define MIX_COLOURED 4
+#define DIM_COLOURED 5
+#define DARK 6
+
+float4 main(float2 vUv : TEXCOORD0, float4 vCol : TEXCOORD1, float4 vFog : TEXCOORD2, float4 vSpot : TEXCOORD3,
+    float4 vCone : TEXCOORD4, uniform sampler2D uTex : TEXUNIT0, uniform sampler2D uFog : TEXUNIT1) : COLOR
+{
+    float4 c = vCol;
+#if TEX
+    c = c * tex2D(uTex, vUv);
+#endif
+#if FX == MIX || FX == DIM || FX == DARK
+    float at = 1.0f / vFog.w;
+    float4 f = tex2D(uFog, float2(vFog.x * at, 0.25f));
+    c.xyz = min(c.xyz, float3(1.0f, 1.0f, 1.0f));
+#if FX == DARK
+    float2 d = vSpot.xy / vSpot.w;
+    float r = min(sqrt(dot(d, d)), 1.0f);
+    c.xyz = c.xyz * min(f.w * (vCone.x + vCone.y * r), 1.9921875f);
+#else
+    c.xyz = c.xyz * f.w;
+#endif
+#if FX == MIX
+    c.xyz = c.xyz + f.xyz;
+#endif
+#elif FX == MIX_COLOURED || FX == DIM_COLOURED
+    float at = 1.0f / vFog.w;
+    float4 m = tex2D(uFog, float2(vFog.x * at, 0.75f));
+    c.xyz = min(c.xyz, float3(1.0f, 1.0f, 1.0f)) * m.xyz * (m.w * 2.0f - 1.0f);
+#if FX == MIX_COLOURED
+    c.xyz = c.xyz + tex2D(uFog, float2(vFog.x * at, 0.25f)).xyz;
+#endif
+#elif FX == ALPHA
+    c.xyz = c.www;
+#endif
+    return c;
+}

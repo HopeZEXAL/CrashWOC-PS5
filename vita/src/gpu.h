@@ -1,5 +1,5 @@
-/* What the Vita's renderer needs of a GPU: sceGxm on the console (gpu_gxm.c), OpenGL on a PC to look at it (vita/tools/
- * gpu_gl.c). Clip space is OpenGL's; one thread. */
+/* What the Vita's renderer needs of a GPU: sceGxm on the console (gpu_gxm.c), the PS3's RSX (ps3/src/gpu_rsx.c), OpenGL on
+ * a PC to look at it (vita/tools/gpu_gl.c). Clip space is OpenGL's; one thread. */
 #ifndef NUWORLD_VITA_GPU_H
 #define NUWORLD_VITA_GPU_H
 
@@ -10,8 +10,13 @@
 #include "gfx/mtl.h"
 #include "gfx/tex.h"
 
+#ifdef __PS3__
+#define NV_WIDTH 1280
+#define NV_HEIGHT 720
+#else
 #define NV_WIDTH 960
 #define NV_HEIGHT 544
+#endif
 
 /* Already in clip space. */
 typedef struct NvVertex {

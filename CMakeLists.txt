@@ -60,7 +60,13 @@ else()
     GIT_TAG release-3.4.16
     GIT_SHALLOW TRUE
     SYSTEM)
-  FetchContent_MakeAvailable(SDL3)
+  if(PS3)
+    FetchContent_Populate(SDL3)
+    set(SDL3_SOURCE_DIR ${sdl3_SOURCE_DIR})
+    include(ps3/sdl/sdl.cmake)
+  else()
+    FetchContent_MakeAvailable(SDL3)
+  endif()
 endif()
 
 # After SDL: everything from here on, the decomp included.
@@ -87,7 +93,7 @@ if(NOT NUWORLD_INTERP)
   add_compile_definitions(NW_NO_INTERP)
 endif()
 
-if(NOT VITA)
+if(NOT VITA AND NOT PS3)
 include(FetchContent)
 FetchContent_Declare(imgui
   GIT_REPOSITORY https://github.com/ocornut/imgui.git
@@ -140,6 +146,8 @@ endfunction()
 
 if(VITA)
   include(vita/vita.cmake)
+elseif(PS3)
+  include(ps3/ps3.cmake)
 else()
 add_executable(crashwoc-nuworld
   src/main.c
@@ -269,7 +277,7 @@ add_library(nuworld_frontend STATIC
   src/frontend/import.c
   src/frontend/presence.c
   src/frontend/settings.c
-  $<$<NOT:$<BOOL:${VITA}>>:src/platform/discord.c>
+  $<$<NOT:$<OR:$<BOOL:${VITA}>,$<BOOL:${PS3}>>>:src/platform/discord.c>
   src/platform/prompts.c)
 target_include_directories(nuworld_frontend PUBLIC src)
 target_compile_options(nuworld_frontend PRIVATE -Wall -Wextra)
@@ -341,7 +349,7 @@ target_compile_options(nuworld_updater PRIVATE -Wall -Wextra)
 target_link_libraries(nuworld_updater PUBLIC nuworld_updater_deps nuworld_port nuworld_save nuworld_vfs)
 
 # The PS5 title has no in-place updater.
-if(NOT PS5 AND NOT VITA)
+if(NOT PS5 AND NOT VITA AND NOT PS3)
 add_executable(nuworld-updater src/updater/main.cpp src/frontend/ui.cpp src/gfx/gl.c)
 set_target_properties(nuworld-updater PROPERTIES OUTPUT_NAME NuWorldUpdater)
 target_include_directories(nuworld-updater PRIVATE src)

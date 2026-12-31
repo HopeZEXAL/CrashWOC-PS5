@@ -1320,6 +1320,8 @@ static int SDLCALL nw_irx_run(void *user)
     (void)user;
 #ifdef __vita__
     sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_2);
+#elif defined(__PS3__)
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
 #endif
     uint64_t done = 0;
     for (;;) {
@@ -1351,7 +1353,7 @@ bool nw_nusound_start_thread(void)
             return false;
         }
         SDL_DetachThread(t);
-#ifdef __vita__ /* a memory card can take half a second when the system uses it too */
+#if defined(__vita__) || defined(__PS3__) /* a memory card can take half a second when the system uses it too */
         nw_readahead_start();
 #endif
     }

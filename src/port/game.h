@@ -8,7 +8,7 @@
 #include "platform/clock.h"
 
 /* The EE main thread's stack is the rest of RAM; the host gives each EE thread a generous fixed one. */
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
 #define NW_GAME_STACK (4u << 20) /* 16 would be a large part of the console's memory */
 #else
 #define NW_GAME_STACK (16u << 20)

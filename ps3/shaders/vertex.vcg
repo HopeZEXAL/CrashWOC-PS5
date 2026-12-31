@@ -1,0 +1,106 @@
+/* The renderer's vertex programs (vita/src/shaders.c says what each does), one by WHICH. gpu_rsx.c sets the constants by
+ * their registers, and leaves the clip space OpenGL's. */
+#define MESH 0
+#define CLIP 1
+#define LIT 2
+#define SKIN 3
+#define PARTICLE 4
+#define WATER 5
+
+#define PROGRAM_UNIFORMS \
+    uniform float4 uLv[4] : C0, uniform float4 uMisc : C4, uniform float4 uScale : C5, uniform float4 uLight[9] : C6, \
+    uniform float4 uSpot : C15, uniform float4 uCone : C16, uniform float4 uList : C17, uniform float4 uUv[2] : C18, \
+    uniform float4 uBlock[192] : C32
+
+/* vFog: the depth and the row of the fog's table, for a projection; vSpot: how far from a light's middle, times w. */
+void main(
+#if WHICH == MESH
+    float3 aPos : ATTR0, float2 aTex : ATTR1, float4 aCol : ATTR2,
+#elif WHICH == CLIP
+    float4 aPos : ATTR0, float2 aTex : ATTR1, float4 aCol : ATTR2,
+#elif WHICH == LIT
+    float4 aPos : ATTR0, float4 aTex : ATTR1, float4 aCol : ATTR2,
+#elif WHICH == SKIN
+    float3 aPos : ATTR0, float3 aNrm : ATTR1, float2 aTex : ATTR2, float4 aWeight : ATTR3, float4 aJoint : ATTR4,
+#elif WHICH == PARTICLE
+    float4 aPos : ATTR0, float4 aMom : ATTR1, float2 aCorner : ATTR2,
+#else
+    float4 aPos : ATTR0, float4 aTex : ATTR1,
+#endif
+    PROGRAM_UNIFORMS,
+    out float4 vPos : POSITION, out float2 vUv : TEXCOORD0, out float4 vCol : TEXCOORD1, out float4 vFog : TEXCOORD2,
+    out float4 vSpot : TEXCOORD3, out float4 vCone : TEXCOORD4)
+{
+    float4 p;
+    float4 col;
+#if WHICH == MESH
+    p = uLv[0] * aPos.x + uLv[1] * aPos.y + uLv[2] * aPos.z + uLv[3];
+    vUv = (aTex + uMisc.xy) * (1.0f / 4096.0f);
+    col = aCol;
+#elif WHICH == CLIP
+    p = aPos;
+    vUv = aTex;
+    col = aCol;
+#elif WHICH == LIT || WHICH == SKIN
+#if WHICH == LIT
+    float3 s = aPos.xyz;
+    float3 n = float3(aPos.w, aTex.z * (1.0f / 4096.0f), aTex.w * (1.0f / 4096.0f));
+#else
+    float4 q = float4(aPos, 1.0f);
+    float3 w = abs(aWeight.xyz) * (1.0f / 32768.0f);
+    int a = (int)(aJoint.x * 3.0f);
+    int b = (int)(aJoint.y * 3.0f);
+    int c = (int)(aJoint.z * 3.0f);
+    int j = (int)(aJoint.w * 3.0f);
+    float3 s = float3(dot(uBlock[a], q), dot(uBlock[a + 1], q), dot(uBlock[a + 2], q)) * w.x;
+    s += float3(dot(uBlock[b], q), dot(uBlock[b + 1], q), dot(uBlock[b + 2], q)) * w.y;
+    s += float3(dot(uBlock[c], q), dot(uBlock[c + 1], q), dot(uBlock[c + 2], q)) * w.z;
+    float3 n = float3(dot(uBlock[j].xyz, aNrm), dot(uBlock[j + 1].xyz, aNrm), dot(uBlock[j + 2].xyz, aNrm));
+#endif
+    p = uLv[0] * s.x + uLv[1] * s.y + uLv[2] * s.z + uLv[3];
+    float3 d = max(uLight[0].xyz * n.x + uLight[1].xyz * n.y + uLight[2].xyz * n.z, float3(0.0f, 0.0f, 0.0f));
+    float3 lit = uLight[3].xyz + uLight[4].xyz * d.x + uLight[5].xyz * d.y + uLight[6].xyz * d.z;
+#if WHICH == LIT
+    float3 rgb = aCol.xyz * uLight[8].x + aCol.xyz * lit * uLight[8].y + uLight[7].xyz * lit;
+    col = float4(min(rgb, float3(1.0f, 1.0f, 1.0f)), aCol.w);
+    vUv = (aTex.xy + uMisc.xy) * (1.0f / 4096.0f);
+#else
+    col = float4(min(uLight[7].xyz * lit, float3(1.0f, 1.0f, 1.0f)), uLight[7].w);
+    vUv = aTex + uMisc.xy;
+#endif
+#elif WHICH == PARTICLE
+    float t = uList.y - aPos.w;
+    float k = aMom.w * t;
+    float e = floor(min(max(k, 0.0f), 63.0f));
+    float f = k - e;
+    int i = (int)(e * 3.0f);
+    int j = (int)(min(e + 1.0f, 63.0f) * 3.0f);
+    float4 a = uBlock[i] + (uBlock[j] - uBlock[i]) * f;
+    float4 b = uBlock[i + 1] + (uBlock[j + 1] - uBlock[i + 1]) * f;
+    float3 s = aPos.xyz + aMom.xyz * t;
+    s.y += uList.x * t * t;
+    p = uLv[0] * s.x + uLv[1] * s.y + uLv[2] * s.z + uLv[3];
+    p.xy += a.xy + (b.xy - a.xy) * aCorner.x + a.zw * aCorner.y;
+    float gone = max(t < 0.0f ? 1.0f : 0.0f, k > 62.9f ? 1.0f : 0.0f);
+    p = p * (1.0f - gone) + float4(2.0f, 2.0f, 2.0f, 1.0f) * gone;
+    float2 u0 = uUv[0].xy + (uUv[0].zw - uUv[0].xy) * aCorner.x;
+    float2 u1 = uUv[1].xy + (uUv[1].zw - uUv[1].xy) * aCorner.x;
+    vUv = u0 + (u1 - u0) * aCorner.y;
+    col = uBlock[i + 2];
+#else
+    float at = aTex.z - floor(aTex.z * (1.0f / 32.0f)) * 32.0f;
+    float4 w = uBlock[(int)at];
+    float4 q = uLv[0] * aPos.x + uLv[1] * (aPos.y + w.w) + uLv[2] * aPos.z + uLv[3];
+    float2 uv = w.xy * uLight[1].z;
+    float front = q.w > 0.01f ? 1.0f : 0.0f;
+    float4 r = float4(q.xyz * (1.0f / max(q.w, 0.01f)), 1.0f);
+    p = q + (r - q) * front;
+    vUv = uv + (min(uv + r.xy * uLight[0].xy + uLight[0].zw, uLight[1].xy) - uv) * front;
+    col = uLight[2];
+#endif
+    vPos = p;
+    vCol = col * uScale;
+    vFog = float4((p.w - p.z) * uMisc.z, p.w * 0.25f, p.w * 0.75f, p.w);
+    vSpot = float4((float2(p.x, -p.y) * uCone.zw + (uCone.zw - uSpot.xy) * p.w) * uSpot.zw, 0.0f, p.w);
+    vCone = float4(uCone.xy, 0.0f, 0.0f);
+}

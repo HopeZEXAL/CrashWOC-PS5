@@ -267,7 +267,7 @@ void nw_saves_turn(int page)
             SDL_zero(nw_saves.meta[i]);
         }
     }
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
     nw_log_info(NW_LOG_SAVE, "saves: page %d read in %d ms", nw_saves.page + 1, (int)((SDL_GetTicksNS() - start) / 1000000));
 #else
     (void)start;

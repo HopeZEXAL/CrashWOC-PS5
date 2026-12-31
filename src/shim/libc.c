@@ -4,7 +4,7 @@
 
 #include "shim/shim.h"
 
-#ifdef __vita__ /* as port/nw_newlib.h */
+#if defined(__vita__) || defined(__PS3__) /* as port/nw_newlib.h */
 #define _impure_ptr nw_impure_ptr
 #define __errno nw_errno
 #endif

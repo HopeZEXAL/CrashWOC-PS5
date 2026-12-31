@@ -103,6 +103,8 @@ static int SDLCALL nw_ahead_run(void *user)
 #ifdef __vita__
     sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_2);
     sceKernelChangeThreadPriority(sceKernelGetThreadId(), sceKernelGetThreadCurrentPriority() + 8);
+#elif defined(__PS3__)
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
 #endif
     for (;;) {
         SDL_LockMutex(nw_ahead.lock);

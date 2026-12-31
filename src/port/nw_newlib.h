@@ -57,7 +57,7 @@ void nw_srand(unsigned int seed);
 #define isnan nw_isnan
 #endif
 
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
 /* The Vita's C library is newlib too: its names must not meet the game's copy. The stub headers' stdio.h comes first,
  * before the units define a struct _reent of their own. */
 #include <errno.h>

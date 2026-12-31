@@ -160,6 +160,116 @@ const NwManifest *nw_extract_disc(NwDisc *disc, const NwIso *iso, const NwManife
     return ok ? m : NULL;
 }
 
+static bool nw_extract_copy(const char *from, const NwManifestEntry *e, const char *dir, NwCopy *c)
+{
+    char *src = nw_extract_path(from, e->path), *dest = nw_extract_path(dir, e->path), *slash = dest ? SDL_strrchr(dest, '/') : NULL;
+    uint8_t digest[NW_SHA256_SIZE];
+    NwSha256 sha;
+    SDL_IOStream *in = src ? SDL_IOFromFile(src, "rb") : NULL, *out = NULL;
+    bool ok = in != NULL;
+    if (ok && slash) {
+        *slash = '\0';
+        ok = SDL_CreateDirectory(dest) || nw_extract_fail("cannot create", dest);
+        *slash = '/';
+    }
+    if (ok) {
+        out = SDL_IOFromFile(dest, "wb");
+        ok = out || nw_extract_fail("cannot create", dest);
+    }
+    nw_sha256_init(&sha);
+    for (uint64_t offset = 0; ok && offset < e->size;) {
+        const size_t n = e->size - offset < NW_EXTRACT_CHUNK ? (size_t)(e->size - offset) : NW_EXTRACT_CHUNK;
+        if (SDL_ReadIO(in, c->buf, n) != n) {
+            ok = SDL_SetError("%s is shorter than the disc's", e->path);
+        } else if (SDL_WriteIO(out, c->buf, n) != n) {
+            ok = nw_extract_fail("cannot write", dest);
+        } else {
+            nw_sha256_update(&sha, c->buf, n);
+            offset += n;
+            ok = nw_extract_progress(c, n);
+        }
+    }
+    if (out && !SDL_CloseIO(out) && ok) {
+        ok = nw_extract_fail("cannot write", dest);
+    }
+    if (in) {
+        SDL_CloseIO(in);
+    }
+    if (ok) {
+        nw_sha256_final(&sha, digest);
+        ok = nw_verify_digest(e, digest);
+    }
+    SDL_free(dest);
+    SDL_free(src);
+    return ok;
+}
+
+/* The disc whose program the folder holds; two versions can share its name but not its bytes. */
+static const NwManifest *nw_extract_which(const char *from, const NwManifest *const *known, uint8_t *buf)
+{
+    SDL_SetError("no known disc's program (SLES_503.86, SLUS_202.38, ...) in %s", from);
+    for (; *known; known++) {
+        const NwManifestEntry *elf = nw_manifest_find(*known, (*known)->boot);
+        char *path = elf ? nw_extract_path(from, elf->path) : NULL;
+        SDL_IOStream *in = path ? SDL_IOFromFile(path, "rb") : NULL;
+        uint8_t digest[NW_SHA256_SIZE];
+        NwSha256 sha;
+        nw_sha256_init(&sha);
+        for (size_t n = 1; in && n;) {
+            n = SDL_ReadIO(in, buf, NW_EXTRACT_CHUNK);
+            nw_sha256_update(&sha, buf, n);
+        }
+        nw_sha256_final(&sha, digest);
+        SDL_free(path);
+        if (in) {
+            SDL_CloseIO(in);
+            if (nw_verify_digest(elf, digest)) {
+                return *known;
+            }
+        }
+    }
+    return NULL;
+}
+
+const NwManifest *nw_extract_folder(const char *folder, const NwManifest *const *known, const char *root, NwProgressFn fn,
+                                    void *user)
+{
+    NwCopy c = { fn, user, 0, 0, SDL_malloc(NW_EXTRACT_CHUNK) };
+    size_t files = 0;
+    char *from = nw_paths_dir(folder, NULL, false);
+    const NwManifest *m = c.buf && from ? nw_extract_which(from, known, c.buf) : NULL;
+    for (size_t i = 0; m && i < m->count; i++) {
+        if (!(m->entries[i].flags & NW_MANIFEST_SKIP)) {
+            c.total += m->entries[i].size;
+            files++;
+        }
+    }
+    char *partial = nw_extract_path(root, NW_DISC_DIR ".partial");
+    char *final = nw_extract_path(root, NW_DISC_DIR);
+    char *old = nw_extract_path(root, NW_DISC_DIR ".old");
+    char *dir = partial ? nw_paths_dir(partial, NULL, false) : NULL;
+    bool ok = m && partial && final && old && dir && nw_paths_remove_tree(partial);
+    ok = ok && (SDL_CreateDirectory(partial) || nw_extract_fail("cannot create", partial));
+    for (size_t i = 0; ok && i < m->count; i++) {
+        const NwManifestEntry *e = &m->entries[i];
+        ok = e->flags & NW_MANIFEST_SKIP || nw_extract_copy(from, e, dir, &c);
+    }
+    ok = ok && nw_extract_stamp(dir, m, files) && nw_extract_swap(partial, final, old);
+    if (!ok && m && partial) {
+        char why[512];
+        SDL_strlcpy(why, SDL_GetError(), sizeof(why));
+        nw_paths_remove_tree(partial);
+        SDL_SetError("%s", why);
+    }
+    SDL_free(dir);
+    SDL_free(old);
+    SDL_free(final);
+    SDL_free(partial);
+    SDL_free(from);
+    SDL_free(c.buf);
+    return ok ? m : NULL;
+}
+
 bool nw_extract_has_disc(const char *root)
 {
     char *stamp = nw_extract_path(root, NW_DISC_DIR "/" NW_DISC_STAMP);

@@ -66,7 +66,7 @@ static struct {
 
 static _Thread_local char nw_log_thread[24];
 
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
 #define NW_LOG_LATE (32 * 1024)
 #define NW_LOG_LATE_MS 50 /* lines that come together are one write */
 
@@ -233,7 +233,7 @@ const char *nw_log_thread_name(void)
             WideCharToMultiByte(CP_UTF8, 0, wide, -1, name, sizeof(name), NULL, NULL);
             LocalFree(wide);
         }
-#elif defined(__vita__)
+#elif defined(__vita__) || defined(__PS3__)
         /* No getter in VitaSDK's pthread. */
 #elif defined(__PROSPERO__)
         /* The PS5's kernel keeps thread names, but no module a title links exports a getter. */
@@ -409,7 +409,7 @@ static void SDLCALL nw_log_output(void *user, int category, SDL_LogPriority prio
             fputs(line, stderr);
             fflush(stderr);
         }
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
         if (nw_log_later(priority, line, (size_t)n)) {
             SDL_free(redacted);
             return;
@@ -607,7 +607,7 @@ bool nw_log_open(const char *root)
     nw_log_capture_stdio();
 #endif
     nw_log_start(file);
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
     SDL_asprintf(&nw_log_late.path, "%s" NW_PATHS_LOG, root);
     nw_log_late_start();
 #endif
@@ -638,7 +638,7 @@ void nw_log_close(int code)
     nw_log_drain_stdio();
 #endif
     nw_log_info(NW_LOG_APP, "exit code %d", code);
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
     if (nw_log_late.on) {
         nw_log_drain();
         SDL_LockMutex(nw_log_late.io); /* for good: the file is closed under it */

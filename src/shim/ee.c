@@ -258,6 +258,8 @@ __attribute__((no_sanitize("function"))) static int SDLCALL nw_ee_host_run(void 
     /* The sound's core, below the sound: what it does away holds nothing up. */
     sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_2);
     sceKernelChangeThreadPriority(sceKernelGetThreadId(), sceKernelGetThreadCurrentPriority() + 8);
+#elif defined(__PS3__)
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
 #endif
     nw_game_host_enter();
     if (setjmp(t->exit) == 0) {

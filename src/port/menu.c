@@ -52,7 +52,7 @@ extern struct gtimer_s GlobalTimer;
 
 #define NW_MENUDY -0.120000005f /* game/game's static MENUDY */
 
-#if !defined(__PROSPERO__) && !defined(__vita__) && !defined(NW_PS2_TITLE)
+#if !defined(__PROSPERO__) && !defined(__vita__) && !defined(__PS3__) && !defined(NW_PS2_TITLE)
 static char *nw_menu_mods[6] = {
     "MODS (SOON)", "MODS (BIENTOT)", "MODS (BALD)", "MOD (PRESTO)", "MODS (PRONTO)", "MODS (BINNENKORT)",
 };
@@ -335,7 +335,7 @@ void nw_menu_to_desktop(void)
 
 const char *nw_menu_version(void)
 {
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
     return NULL; /* the Vita's menus go without it */
 #endif
     static char id[64]; /* upper case: Text3D draws lower case as models and pad buttons */
@@ -590,7 +590,7 @@ static void nw_menu_draw_quit(struct cursor_s *cursor, f32 *x, f32 *y, s32 *i)
     DrawMenuEntry(cursor, tbuf, x, y, i);
 }
 
-#if defined(__PROSPERO__) || defined(__vita__) || defined(NW_PS2_TITLE)
+#if defined(__PROSPERO__) || defined(__vita__) || defined(__PS3__) || defined(NW_PS2_TITLE)
 #define NW_MENU_MODS 0
 #else
 #define NW_MENU_MODS 1
@@ -687,7 +687,7 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
         nw_savemenu_draw(cursor);
     }
     /* 0: title, 3 and 4: pause; the PS5 shows the PS2's screens without the NuWorld version */
-#if defined(__PROSPERO__) || defined(__vita__) || defined(NW_PS2_TITLE)
+#if defined(__PROSPERO__) || defined(__vita__) || defined(__PS3__) || defined(NW_PS2_TITLE)
     if (false) {
 #else
     if (cursor->menu == 0 || cursor->menu == NW_MENU_QUIT_TITLE || cursor->menu == NW_MENU_UPDATE ||

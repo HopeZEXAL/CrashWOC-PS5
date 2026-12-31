@@ -15,6 +15,10 @@
 const NwManifest *nw_extract_disc(NwDisc *disc, const NwIso *iso, const NwManifest *const *known, const char *root,
                                   NwProgressFn progress, void *user);
 
+/* The same from a folder that holds a disc's files (SYSTEM.CNF and the rest); it is left as it was. */
+const NwManifest *nw_extract_folder(const char *from, const NwManifest *const *known, const char *root, NwProgressFn progress,
+                                    void *user);
+
 /* Only checks the stamp; nothing is hashed. */
 bool nw_extract_has_disc(const char *root);
 

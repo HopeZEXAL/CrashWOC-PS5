@@ -99,13 +99,13 @@ const NwRow *nw_row(int id)
     return id >= 0 && id < NW_ROW_COUNT ? &nw_row_table[id] : NULL;
 }
 
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
 bool nw_pads_had_controller(void); /* vita/src/pads.c */
 #endif
 
 bool nw_row_here(const NwRow *r)
 {
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
     static const uint8_t no[NW_ROW_COUNT] = {
         [NW_ROW_WINDOW] = 1, [NW_ROW_RESOLUTION] = 1, [NW_ROW_VSYNC] = 1, [NW_ROW_FRAME_RATE] = 1, [NW_ROW_GRAPHICS_CARD] = 1,
         [NW_ROW_IMAGE] = 1, [NW_ROW_INTERNAL_SCALE] = 1, [NW_ROW_MSAA] = 1, [NW_ROW_TEXTURE_FILTER] = 1,

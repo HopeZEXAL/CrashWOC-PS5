@@ -95,11 +95,14 @@ bool nw_saveio_replace(const char *from, const char *to)
     SDL_free(b);
     return ok;
 #else
+#ifdef __PS3__
+    unlink(to); /* lv2 renames onto nothing that is there; from is whole on the disk by now */
+#endif
     if (rename(from, to) != 0) {
         return SDL_SetError("%s: cannot replace save: %s", to, strerror(errno));
     }
-#ifdef __vita__
-    return true; /* its folders cannot be opened to synchronize; the file was, before the rename */
+#if defined(__vita__) || defined(__PS3__)
+    return true; /* their folders cannot be opened to synchronize; the file was, before the rename */
 #else
     char *parent = SDL_strdup(to);
     if (!parent) {

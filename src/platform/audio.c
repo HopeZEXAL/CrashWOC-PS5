@@ -8,7 +8,7 @@
 #define NW_AUDIO_FRAME (2 * sizeof(float))
 #define NW_AUDIO_TARGET_MS 60
 #define NW_AUDIO_MAX_MS 250   /* past this the queue is dropped */
-#ifdef __vita__
+#if defined(__vita__) || defined(__PS3__)
 #define NW_AUDIO_LATE_MS 120  /* past this, sound is left out until the target: a late memory card's would stay late */
 #else
 #define NW_AUDIO_LATE_MS NW_AUDIO_MAX_MS
