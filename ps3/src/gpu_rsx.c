@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL.h>
 #include <rsx/rsx.h>
+#include <sys/process.h>
 #include <sysutil/video.h>
 
 #include "gfx/packet.h"
@@ -13,6 +14,7 @@
 #include "gpu.h"
 #include "platform/log.h"
 #include "shaders.h"
+#include "trace.h"
 
 #define NV_BUFFERS 3 /* one can be kept as a picture (nv_gpu_keep) while two take turns */
 #define NV_FRAMES 2
@@ -134,9 +136,28 @@ static uint32_t nv_label(uint8_t index)
 
 static void nv_wait_label(uint8_t index, uint32_t value)
 {
+    const uint64_t start = SDL_GetTicksNS();
     while ((int32_t)(nv_label(index) - value) < 0) {
         SDL_DelayNS(50 * 1000);
+        if (SDL_GetTicksNS() - start > 20 * SDL_NS_PER_SECOND) { /* it never will: better the home menu than for ever */
+            char state[200];
+            nv_rsx_state(state, sizeof(state));
+            nw_trace("the RSX has stopped: label %d is not %u; %s", index, (unsigned)value, state);
+            sysProcessExit(1);
+        }
     }
+}
+
+void nv_rsx_state(char *out, size_t size)
+{
+    if (!g.ctx) {
+        SDL_strlcpy(out, "no RSX yet", size);
+        return;
+    }
+    const gcmControlRegister *r = gcmGetControlRegister();
+    SDL_snprintf(out, size, "RSX get %x put %x ref %x, labels %u of %u and %u of %u, buffer %d", (unsigned)*(const volatile u32 *)&r->get,
+                 (unsigned)*(const volatile u32 *)&r->put, (unsigned)*(const volatile u32 *)&r->ref, (unsigned)nv_label(NV_LABEL),
+                 (unsigned)g.fences, (unsigned)nv_label(NV_LABEL_IDLE), (unsigned)g.idles, g.back);
 }
 
 static void nv_finish(void)
@@ -200,6 +221,7 @@ bool nv_rsx_open(void)
     if (!g.host) {
         return nv_fail("No memory for the graphics", NV_HOST);
     }
+    nw_trace("rsxInit");
     int err = rsxInit(&g.ctx, NV_COMMANDS, NV_HOST, g.host);
     if (err || !g.ctx) {
         return nv_fail("rsxInit", err);
@@ -214,14 +236,17 @@ bool nv_rsx_open(void)
     for (int i = 0; i < NV_FRAMES; i++) {
         g.frame[i] = g.host + NV_COMMANDS + (uint32_t)i * NV_FRAME_BYTES;
     }
+    nw_trace("video");
     if (!nv_video()) {
         return false;
     }
     gcmSetFlipMode(GCM_FLIP_VSYNC);
     *(volatile uint32_t *)gcmGetLabelAddress(NV_LABEL) = 0;
     *(volatile uint32_t *)gcmGetLabelAddress(NV_LABEL_IDLE) = 0;
+    nw_trace("video is %s; the RSX's first commands", g.mode);
     nv_finish();
 
+    nw_trace("buffers");
     g.pitch = gcmGetTiledPitchSize(NV_WIDTH * 4);
     g.scaled = g.out.width != NV_WIDTH || g.out.height != NV_HEIGHT;
     int tile = 0;
@@ -279,6 +304,13 @@ static void nv_flip(void)
         rsxSetTransferScaleMode(g.ctx, GCM_TRANSFER_LOCAL_TO_LOCAL, GCM_TRANSFER_SURFACE);
         rsxSetTransferScaleSurface(g.ctx, &scale, &to);
     }
+    /* gcmSetFlip moves the RSX's end of the commands on by its own two words from where that was, not from where the
+     * commands end. After a step to the buffer's next part, that end lies behind the RSX, which then takes for commands
+     * whatever is in the memory. So the end goes to the right place first, with room for the flip in the same part. */
+    while ((uint32_t)(uintptr_t)g.ctx->end - (uint32_t)(uintptr_t)g.ctx->current < 512) {
+        rsxSetNopCommand(g.ctx, 16);
+    }
+    rsxFlushBuffer(g.ctx);
     gcmSetFlip(g.ctx, (uint8_t)id);
     rsxFlushBuffer(g.ctx);
     gcmSetWaitFlip(g.ctx);
@@ -300,8 +332,18 @@ void nv_rsx_show(void)
     const uint32_t from = nv_at(nv_address(g.frame[0]), &location);
     rsxSetTransferImage(g.ctx, GCM_TRANSFER_MAIN_TO_LOCAL, g.offset[g.back], g.pitch, 0, 0, from, NV_WIDTH * 4, 0, 0, NV_WIDTH,
                         NV_HEIGHT, 4);
+    static int shows;
+    if (shows < 3) {
+        nw_trace("text screen %d", ++shows);
+    }
     nv_flip();
     nv_finish();
+}
+
+void nv_rsx_show_again(void)
+{
+    nv_finish();
+    nv_rsx_show();
 }
 
 /* ---- the renderer's */
@@ -681,6 +723,9 @@ void nv_gpu_begin(void)
 
 void nv_gpu_end(void)
 {
+    if (g.fences < 5) {
+        nw_trace("frame %u: %u KB of its memory", (unsigned)g.fences + 1, (unsigned)(g.used >> 10));
+    }
     g.fence[g.slot] = ++g.fences;
     rsxSetWriteBackendLabel(g.ctx, NV_LABEL, g.fences);
     nv_flip();

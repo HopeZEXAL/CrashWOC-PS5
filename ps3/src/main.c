@@ -37,10 +37,13 @@
 #include "screen.h"
 #include "shim/shim.h"
 #include "vfs/extract.h"
+#include "trace.h"
 #include "vfs/vfs.h"
 
 /* The main thread's priority and stack. */
 SYS_PROCESS_PARAM(1001, 0x100000)
+
+void nw_screen_again(void); /* screen.c: the same text, so that the title goes on showing pictures */
 
 #define NW_VT_ROOT "/dev_hdd0/game/NWCRASH01/USRDIR/"
 #define NW_VT_USB 8 /* /dev_usb000 to /dev_usb007 */
@@ -69,6 +72,9 @@ static void nw_vt_title(void)
 {
     nw_screen_clear();
     nw_screen_print(0, NW_SCREEN_ORANGE, "CrashWOC-PS3");
+    if (nw_trace_last()) {
+        nw_screen_print(1, NW_SCREEN_GREY, "The last start stopped at: %s", nw_trace_last());
+    }
 }
 
 /* The system's messages; ends the title when it is asked to. */
@@ -84,6 +90,7 @@ static _Noreturn void nw_vt_exit(int code)
 {
     nw_pads_rumble(0, 0, 0);
     nw_log_close(code);
+    nw_trace_close();
     exit(code);
 }
 
@@ -93,7 +100,9 @@ static uint32_t nw_vt_ask(uint32_t buttons)
     NwVitaPad pad = { .buttons = (uint16_t)buttons };
     for (bool up = false; !up || !(pad.buttons & buttons); up |= !(pad.buttons & buttons)) {
         SDL_Delay(16);
+        nw_trace_beat();
         nw_vt_poll();
+        nw_screen_again();
         nw_pads_read(&pad, 25);
     }
     return pad.buttons & buttons;
@@ -120,8 +129,15 @@ static const char *nw_vt_doing = "Importing the disc";
 static bool nw_vt_progress(void *user, uint64_t done, uint64_t total)
 {
     int *percent = user, now = total ? (int)(done * 100 / total) : 100;
-    if (now != *percent) {
+    nw_trace_beat();
+    if (now == *percent) {
+        nw_vt_poll();
+        nw_screen_again();
+    } else {
         *percent = now;
+        if (now % 10 == 0) {
+            nw_trace("import %d%%", now);
+        }
         nw_vt_poll();
         nw_vt_title();
         nw_screen_print(3, NW_SCREEN_WHITE, "%s: %d%%", nw_vt_doing, now);
@@ -197,8 +213,12 @@ static void nw_vt_import(void)
 {
     bool folder = false;
     char *from;
-    while (!(from = nw_vt_find(&folder))) {
+    int looks = 0;
+    while (nw_trace("looking for the disc"), !(from = nw_vt_find(&folder))) {
         nw_vt_title();
+        if (looks++) {
+            nw_screen_print(12, NW_SCREEN_RED, "Looked %d times: nothing found.", looks);
+        }
         nw_screen_print(3, NW_SCREEN_WHITE, "No game disc yet.");
         nw_screen_print(5, NW_SCREEN_WHITE, "Put your own Crash Bandicoot: The Wrath of Cortex");
         nw_screen_print(6, NW_SCREEN_WHITE, "(PlayStation 2) on a USB drive: the disc image");
@@ -443,12 +463,16 @@ static void nw_vt_measure(bool drawn)
 
 int main(void)
 {
+    nw_trace_open();
+    nw_trace("start");
     const bool picture = nw_screen_init();
+    nw_trace("controllers");
     nw_pads_init();
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, nw_vt_system, NULL);
     SDL_CreateDirectory(NW_VT_ROOT NW_PATHS_IMPORT);
     SDL_CreateDirectory(NW_VT_ROOT NW_PATHS_SAVES);
     SDL_SetMainReady();
+    nw_trace("SDL and the log");
     const bool started = SDL_Init(0);
     nw_log_init(0, NULL);
     nw_log_open(NW_VT_ROOT);
@@ -465,6 +489,7 @@ int main(void)
     if (!nw_extract_has_disc(NW_VT_ROOT)) {
         nw_vt_import();
     }
+    nw_trace("shaders");
     nw_vt_graphics();
     nw_vt_title();
     nw_screen_print(3, NW_SCREEN_WHITE, "Loading...");
@@ -476,15 +501,18 @@ int main(void)
         nw_log_info(NW_LOG_APP, "settings: the defaults (%s)", SDL_GetError());
     }
     nw_previews_init(NW_VT_ROOT);
+    nw_trace("the game's program");
     nw_vt_prepare(&settings);
     NwProfile profile = nw_settings_profile(&settings);
     nw_profile_apply(&profile);
     nw_wide_keep_hidden(true);
     nw_wide_set(settings.aspect > 0.0f ? settings.aspect : (float)NV_WIDTH / NV_HEIGHT, settings.hud);
     nw_audio_set_buses(settings.master_volume, settings.voice_volume);
+    nw_trace("sound");
     if (!nw_audio_open()) {
         nw_log_warn(NW_LOG_AUDIO, "no sound: %s", SDL_GetError());
     }
+    nw_trace("sound thread");
     if (!nw_nusound_start_thread()) {
         nw_vt_fail("No sound thread.", SDL_GetError());
     }
@@ -493,12 +521,14 @@ int main(void)
     nw_cloud_packed = true;
     nw_ee_set_parallel(true);
     nw_ps2video_set_late_runs(&frameout_count);
+    nw_trace("game thread");
     if (!nw_game_start(nw_game_main, 1, nw_vt_argv)) {
         nw_vt_fail("No game thread.", SDL_GetError());
     }
     NwGameState state;
     bool first = true;
     while ((state = nw_game_state()) == NW_GAME_RUNNING) {
+        nw_trace_beat();
         nw_vt_poll();
         nw_vt_pad(&settings);
         nv_options_frame();
@@ -506,6 +536,7 @@ int main(void)
         if (drawn && first) {
             first = false;
             nw_log_info(NW_LOG_GFX, "first frame drawn");
+            nw_trace("the game runs");
         }
         nw_vt_measure(drawn);
         nw_vt_measure_load(drawn);

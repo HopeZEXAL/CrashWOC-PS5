@@ -93,6 +93,10 @@ static SDL_IOStream *nw_log_again(SDL_IOStream *old)
     return file;
 }
 
+#ifdef __PS3__
+void nw_trace_text(const char *text, size_t size); /* ps3/src/trace.c: kept when the console is switched off */
+#endif
+
 static void nw_log_drain(void)
 {
     SDL_LockMutex(nw_log_late.io);
@@ -102,6 +106,9 @@ static void nw_log_drain(void)
     SDL_memcpy(nw_log_late.out, nw_log_late.text, n);
     nw_log_late.size = 0;
     SDL_UnlockSpinlock(&nw_log.lock);
+#ifdef __PS3__
+    nw_trace_text(nw_log_late.out, n);
+#endif
     if (n && file) {
         const bool wrote = SDL_WriteIO(file, nw_log_late.out, n) == n;
         SDL_FlushIO(file);

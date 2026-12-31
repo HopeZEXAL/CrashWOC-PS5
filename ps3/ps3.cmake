@@ -1,6 +1,6 @@
 # CrashWOC-PS3: the PS3 title. decomp.cmake links the game into it.
 set(NW_PS3_TITLEID "NWCRASH01")
-set(NW_PS3_VERSION "00.10")
+set(NW_PS3_VERSION "00.11")
 set(NW_PS3_CONTENT "UP0001-${NW_PS3_TITLEID}_00-CRASHWOCNUWORLD0")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -11,7 +11,7 @@ add_custom_command(OUTPUT ${nw_ps3_shaders}
   DEPENDS ${nw_ps3}/tools/embed_shaders.py ${nw_ps3}/shaders/vertex.vcg ${nw_ps3}/shaders/fragment.fcg
   VERBATIM)
 
-add_executable(crashwoc-nuworld ps3/src/main.c ps3/src/screen.c ps3/src/pads.c ps3/src/gpu_rsx.c ${nw_ps3_shaders}
+add_executable(crashwoc-nuworld ps3/src/main.c ps3/src/screen.c ps3/src/trace.c ps3/src/pads.c ps3/src/gpu_rsx.c ${nw_ps3_shaders}
   vita/src/crash.c vita/src/overlay.c vita/src/options.c vita/src/render.c src/frontend/menulink.c src/platform/log.c
   src/platform/audio.c)
 set_target_properties(crashwoc-nuworld PROPERTIES LINKER_LANGUAGE CXX SUFFIX .elf)

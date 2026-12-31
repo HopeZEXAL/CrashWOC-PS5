@@ -75,3 +75,26 @@ bool nw_screen_shown(void)
 {
     return nw_screen_up;
 }
+
+void nw_screen_again(void)
+{
+    static const char turning[] = "|/-\\";
+    static uint64_t at;
+    static unsigned step;
+    const uint64_t now = SDL_GetTicks();
+    if (!nw_screen_open || nw_screen || now - at < 100) {
+        return;
+    }
+    at = now;
+    /* The corner's mark turns: what does not turn hangs. */
+    nw_screen = nv_rsx_picture();
+    const int x = NW_SCREEN_X + (NW_SCREEN_COLS - 1) * 16;
+    for (int y = 0; y < 16; y++) {
+        for (int i = 0; i < 16; i++) {
+            nw_screen[(NW_SCREEN_Y + y) * NV_WIDTH + x + i] = NW_SCREEN_BACK;
+        }
+    }
+    nw_screen_glyph(x, NW_SCREEN_Y, 0xFFC0C0C0u, (unsigned char)turning[step++ % 4]);
+    nv_rsx_show();
+    nw_screen = NULL;
+}
