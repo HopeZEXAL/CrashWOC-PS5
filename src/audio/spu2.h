@@ -96,6 +96,7 @@ uint64_t nw_spu2_cycle(void);
 void nw_spu2_set_param(uint16_t entry, uint16_t value);
 uint16_t nw_spu2_get_param(uint16_t entry);
 void nw_spu2_set_switch(uint16_t entry, uint32_t value);
+bool nw_spu2_keyed(unsigned core, unsigned voice);
 uint32_t nw_spu2_get_switch(uint16_t entry);
 void nw_spu2_set_addr(uint16_t entry, uint32_t addr);
 uint32_t nw_spu2_get_addr(uint16_t entry);

@@ -25,6 +25,7 @@
 #else
 #define NW_IRX_RUN_US 2000
 #endif
+#define NW_IRX_LATE_US 100000
 #define NW_IRX_TICK_US 16666 /* the stream thread's hard timer */
 #define NW_IRX_UPLOAD_PASSES 16 /* an instant upload's passes per call; it takes up to 5, a stuck one ends there */
 #define NW_IOP_HZ 36864000u
@@ -119,6 +120,9 @@ static void GetChannelStatus(void)
         int core = i >= NW_SPU2_VOICES, voice = i - NW_SPU2_VOICES * core;
         if (irx.SPU_KeyStatus[i] != 2) {
             irx.SPU_KeyStatus[i] = nw_spu2_get_param((uint16_t)(core | voice << 1 | NW_SD_VP_ENVX)) != 0;
+#ifdef __PS3__ /* the SPU can be behind its commands: a voice still to be started is not free */
+            irx.SPU_KeyStatus[i] |= nw_spu2_keyed((unsigned)core, (unsigned)voice);
+#endif
         }
     }
 }
@@ -665,6 +669,7 @@ void nw_nusound_set_seamless_music(bool on)
 static struct {
     SDL_Mutex *lock; /* the module and the SPU; NULL: they run on the calling thread */
     SDL_AtomicInt us, behind, waited;
+    SDL_AtomicInt held;   /* ms the SPU stood still, late */
 } nw_irx_thread;
 
 static int nw_irx_cd_read(int lsn, int sectors, uint8_t *dst)
@@ -1326,6 +1331,19 @@ static int SDLCALL nw_irx_run(void *user)
     uint64_t done = 0;
     for (;;) {
         uint64_t start = SDL_GetTicksNS(), now = iop.now_us();
+#ifdef __PS3__
+        /* Late by more than the queue takes, the SPU's clock stands still for as long: made all the same, the sound would be
+         * thrown away at the queue, and a short one in it never heard. */
+        if (done && done < now && now - done > NW_IRX_LATE_US) {
+            SDL_LockMutex(nw_irx_thread.lock);
+            if (iop.timer && iop.timer_us <= done) {
+                iop.timer_us += now - done;
+                SDL_AddAtomicInt(&nw_irx_thread.held, (int)((now - done) / 1000));
+            }
+            SDL_UnlockMutex(nw_irx_thread.lock);
+            done = now;
+        }
+#endif
         done = done > now || now - done > 1000000 ? now : done;
         /* In short runs, as the game waits for the lock at its commands. */
         done = SDL_min(now, done + NW_IRX_RUN_US);
@@ -1363,6 +1381,11 @@ bool nw_nusound_start_thread(void)
 int nw_nusound_waited_us(void)
 {
     return SDL_SetAtomicInt(&nw_irx_thread.waited, 0);
+}
+
+int nw_nusound_held_ms(void)
+{
+    return SDL_SetAtomicInt(&nw_irx_thread.held, 0);
 }
 
 int nw_nusound_thread_us(int *behind)

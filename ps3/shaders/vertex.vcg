@@ -6,6 +6,8 @@
 #define SKIN 3
 #define PARTICLE 4
 #define WATER 5
+#define SHINE 6 /* LIT's and SKIN's positions, to the bit */
+#define SHINE_SKIN 7
 
 #define PROGRAM_UNIFORMS \
     uniform float4 uLv[4] : C0, uniform float4 uMisc : C4, uniform float4 uScale : C5, uniform float4 uLight[9] : C6, \
@@ -18,9 +20,9 @@ void main(
     float3 aPos : ATTR0, float2 aTex : ATTR1, float4 aCol : ATTR2,
 #elif WHICH == CLIP
     float4 aPos : ATTR0, float2 aTex : ATTR1, float4 aCol : ATTR2,
-#elif WHICH == LIT
+#elif WHICH == LIT || WHICH == SHINE
     float4 aPos : ATTR0, float4 aTex : ATTR1, float4 aCol : ATTR2,
-#elif WHICH == SKIN
+#elif WHICH == SKIN || WHICH == SHINE_SKIN
     float3 aPos : ATTR0, float3 aNrm : ATTR1, float2 aTex : ATTR2, float4 aWeight : ATTR3, float4 aJoint : ATTR4,
 #elif WHICH == PARTICLE
     float4 aPos : ATTR0, float4 aMom : ATTR1, float2 aCorner : ATTR2,
@@ -41,8 +43,8 @@ void main(
     p = aPos;
     vUv = aTex;
     col = aCol;
-#elif WHICH == LIT || WHICH == SKIN
-#if WHICH == LIT
+#elif WHICH == LIT || WHICH == SKIN || WHICH == SHINE || WHICH == SHINE_SKIN
+#if WHICH == LIT || WHICH == SHINE
     float3 s = aPos.xyz;
     float3 n = float3(aPos.w, aTex.z * (1.0f / 4096.0f), aTex.w * (1.0f / 4096.0f));
 #else
@@ -58,6 +60,10 @@ void main(
     float3 n = float3(dot(uBlock[j].xyz, aNrm), dot(uBlock[j + 1].xyz, aNrm), dot(uBlock[j + 2].xyz, aNrm));
 #endif
     p = uLv[0] * s.x + uLv[1] * s.y + uLv[2] * s.z + uLv[3];
+#if WHICH == SHINE || WHICH == SHINE_SKIN
+    vUv = float2(dot(uLight[0].xyz, n), dot(uLight[1].xyz, n)) + uMisc.xy;
+    col = uLight[2];
+#else
     float3 d = max(uLight[0].xyz * n.x + uLight[1].xyz * n.y + uLight[2].xyz * n.z, float3(0.0f, 0.0f, 0.0f));
     float3 lit = uLight[3].xyz + uLight[4].xyz * d.x + uLight[5].xyz * d.y + uLight[6].xyz * d.z;
 #if WHICH == LIT
@@ -67,6 +73,7 @@ void main(
 #else
     col = float4(min(uLight[7].xyz * lit, float3(1.0f, 1.0f, 1.0f)), uLight[7].w);
     vUv = aTex + uMisc.xy;
+#endif
 #endif
 #elif WHICH == PARTICLE
     float t = uList.y - aPos.w;
@@ -97,6 +104,9 @@ void main(
     p = q + (r - q) * front;
     vUv = uv + (min(uv + r.xy * uLight[0].xy + uLight[0].zw, uLight[1].xy) - uv) * front;
     col = uLight[2];
+#endif
+#if WHICH == SHINE || WHICH == SHINE_SKIN
+    p.z -= p.w * 0.0000005f; /* in front of what it lies on, should the compiler have put the sums another way */
 #endif
     vPos = p;
     vCol = col * uScale;

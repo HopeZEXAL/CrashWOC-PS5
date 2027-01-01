@@ -24,6 +24,7 @@ static struct {
     float master;            /* under lock once there is one */
     float dc_in[2], dc_out[2];
     bool late;
+    SDL_AtomicInt left_out; /* frames */
 } nw_audio = { .master = 1.0f };
 
 static unsigned nw_audio_queued_ms(void)
@@ -56,7 +57,7 @@ static void nw_audio_out(void *user, const int16_t *frames, unsigned count)
         while (count) {
             unsigned n = count < NW_AUDIO_CHUNK ? count : NW_AUDIO_CHUNK;
             for (unsigned i = 0; i < n * 2; i++) {
-                float in = frames[i] / 32767.0f, *last = &nw_audio.dc_in[i & 1], *out = &nw_audio.dc_out[i & 1];
+                float in = (float)frames[i] * (1.0f / 32767.0f), *last = &nw_audio.dc_in[i & 1], *out = &nw_audio.dc_out[i & 1];
                 *out = in - *last + 0.995f * *out;
                 *last = in;
                 buf[i] = *out;
@@ -65,6 +66,8 @@ static void nw_audio_out(void *user, const int16_t *frames, unsigned count)
             nw_audio.late = queued > (nw_audio.late ? NW_AUDIO_TARGET_MS : NW_AUDIO_LATE_MS) && NW_AUDIO_LATE_MS < NW_AUDIO_MAX_MS;
             if (!nw_audio.late) {
                 SDL_PutAudioStreamData(nw_audio.stream, buf, (int)(n * NW_AUDIO_FRAME));
+            } else {
+                SDL_AddAtomicInt(&nw_audio.left_out, (int)n);
             }
             frames += n * 2;
             count -= n;
@@ -75,10 +78,19 @@ static void nw_audio_out(void *user, const int16_t *frames, unsigned count)
         } else {
             float trim = ((float)ms - NW_AUDIO_TARGET_MS) / NW_AUDIO_TARGET_MS * NW_AUDIO_TRIM;
             trim = trim < -NW_AUDIO_TRIM ? -NW_AUDIO_TRIM : trim > NW_AUDIO_TRIM ? NW_AUDIO_TRIM : trim;
+#ifdef __PS3__
+            /* At its own rate SDL copies the sound instead of working each sample out again. */
+            trim = ms >= NW_AUDIO_TARGET_MS / 2 && ms <= NW_AUDIO_TARGET_MS * 3 / 2 ? 0.0f : trim;
+#endif
             SDL_SetAudioStreamFrequencyRatio(nw_audio.stream, 1.0f + trim);
         }
     }
     SDL_UnlockMutex(nw_audio.lock);
+}
+
+int nw_audio_left_out_ms(void)
+{
+    return (int)((int64_t)SDL_SetAtomicInt(&nw_audio.left_out, 0) * 1000 / NW_AUDIO_RATE);
 }
 
 /* Before the game thread starts: the SPU's output is set once. */

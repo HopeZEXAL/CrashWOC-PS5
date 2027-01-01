@@ -41,14 +41,19 @@ static bool nw_packet_grow(void **items, uint32_t *cap, uint32_t n, size_t size)
     return true;
 }
 
-NwCmd *nw_packet_cmd(NwPacket *p)
+/* Left as the packet before had it. */
+NwCmd *nw_packet_cmd_raw(NwPacket *p)
 {
     if (!nw_packet_grow((void **)&p->cmds, &p->cmdcap, p->ncmds, sizeof(*p->cmds))) {
         return NULL;
     }
-    NwCmd *c = &p->cmds[p->ncmds++];
-    memset(c, 0, sizeof(*c));
-    return c;
+    return &p->cmds[p->ncmds++];
+}
+
+NwCmd *nw_packet_cmd(NwPacket *p)
+{
+    NwCmd *c = nw_packet_cmd_raw(p);
+    return c ? memset(c, 0, sizeof(*c)) : NULL;
 }
 
 NwView *nw_packet_view(NwPacket *p, uint32_t *index)

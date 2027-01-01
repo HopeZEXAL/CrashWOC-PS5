@@ -9,3 +9,28 @@
                              NuFileWriteAddress(fhout, curve->animkeys);
                              NuFileWriteInt(fhout, curve->numkeys);
                              NuFileWriteInt(fhout, curve->flags);
+@@ -2454,6 +2454,9 @@ void NuGScnUpdate(struct nugscn_s *scene, float dt)
+     while (i != 0) {
+         inst--;
+         i--;
++#ifdef NW_HOST
++        __builtin_prefetch(inst - 8); /* thousands of them, and the PS3 fetches nothing ahead by itself */
++#endif
+         if (gscn_dbg != 0 && gscn_dbg != i) {
+             continue;
+         }
+@@ -2528,6 +2531,14 @@ void NuGScnRndr3(struct nugscn_s *scene)
+     while (i != 0) {
+         inst--;
+         i--;
++#ifdef NW_HOST
++        __builtin_prefetch(inst - 8);
++        if (i >= 3) {
++            const char *nw_next = (const char *)scene->gobjs[inst[-3].objid];
++            __builtin_prefetch(nw_next);
++            __builtin_prefetch(nw_next + sizeof(struct nugobj_s) - 1);
++        }
++#endif
+         if (gscn_dbg != 0 && gscn_dbg != i) {
+             continue;
+         }

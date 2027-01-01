@@ -17,7 +17,7 @@ def compiled(profile: str, source: str, *defines: str) -> bytes:
         return obj.read_bytes()
 
 
-vertex = [compiled("rsx_vp", "vertex.vcg", f"WHICH={w}") for w in range(6)]
+vertex = [compiled("rsx_vp", "vertex.vcg", f"WHICH={w}") for w in range(8)]
 fragment = [compiled("rsx_fp", "fragment.fcg", f"TEX={t}", f"FX={f}") for t in range(2) for f in range(7)] + [
     compiled("rsx_fp", "fragment.fcg", "TEX=2", f"FX={f}") for f in range(2)]
 text = ['#include "shaders.h"', ""]

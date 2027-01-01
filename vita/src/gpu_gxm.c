@@ -577,6 +577,17 @@ unsigned nv_gpu_frame_copy(void)
     return 0;
 }
 
+bool nv_gpu_shines(void)
+{
+    return false;
+}
+
+void nv_gpu_draw_shine(const NvState *s, const NvShine *l, const float lv[16], const float uvoff[2], unsigned pos,
+                       unsigned verts, unsigned joints, unsigned idx, uint32_t nidx)
+{
+    (void)s, (void)l, (void)lv, (void)uvoff, (void)pos, (void)verts, (void)joints, (void)idx, (void)nidx;
+}
+
 unsigned nv_gpu_keep(bool keep)
 {
     g.kept = -1;

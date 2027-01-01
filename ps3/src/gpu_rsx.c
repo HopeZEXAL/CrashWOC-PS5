@@ -31,7 +31,7 @@
 #define NV_TYPE_S16 5   /* -32768 to 32767 */
 #define NV_TYPE_U8_INT 7 /* 0 to 255 */
 
-enum { NV_VS_MESH, NV_VS_CLIP, NV_VS_LIT, NV_VS_SKIN, NV_VS_PARTICLE, NV_VS_WATER, NV_VS_COUNT };
+enum { NV_VS_MESH, NV_VS_CLIP, NV_VS_LIT, NV_VS_SKIN, NV_VS_PARTICLE, NV_VS_WATER, NV_VS_SHINE, NV_VS_SHINE_SKIN, NV_VS_COUNT };
 enum { NV_FS_PLAIN, NV_FS_TEXTURE, NV_FS_GLASS, NV_FS_KINDS }; /* the glass has NV_FX_NONE and _MIX alone */
 enum { NV_FX_NONE, NV_FX_MIX, NV_FX_DIM, NV_FX_ALPHA, NV_FX_MIX_COLOURED, NV_FX_DIM_COLOURED, NV_FX_DARK, NV_FX_COUNT };
 /* ps3/shaders/vertex.vcg's registers. */
@@ -964,9 +964,17 @@ static void nv_streams(int vs, uint32_t first, uint32_t second)
                              { 1, 0, 2, GCM_VERTEX_DATA_TYPE_F32 } },
         [NV_VS_WATER] = { { 0, offsetof(NwVifVertex, pos), 4, GCM_VERTEX_DATA_TYPE_F32 },
                           { 0, offsetof(NwVifVertex, tex), 4, NV_TYPE_S16 } },
+        [NV_VS_SHINE] = { { 0, offsetof(NwVifVertex, pos), 4, GCM_VERTEX_DATA_TYPE_F32 },
+                          { 0, offsetof(NwVifVertex, tex), 4, NV_TYPE_S16 } },
+        [NV_VS_SHINE_SKIN] = { { 0, 0, 3, GCM_VERTEX_DATA_TYPE_F32 },
+                               { 1, offsetof(NvSkinVertex, nrm), 3, GCM_VERTEX_DATA_TYPE_F32 },
+                               { 0 },
+                               { 1, offsetof(NvSkinVertex, weight), 4, NV_TYPE_S16 },
+                               { 1, offsetof(NvSkinVertex, joint), 4, NV_TYPE_U8_INT } },
     };
     static const uint8_t strides[NV_VS_COUNT][2] = { { sizeof(NwVifVertex) }, { sizeof(NvVertex) }, { sizeof(NwVifVertex) },
-                                                     { 12, sizeof(NvSkinVertex) }, { sizeof(NwPtl), 8 }, { sizeof(NwVifVertex) } };
+                                                     { 12, sizeof(NvSkinVertex) }, { sizeof(NwPtl), 8 }, { sizeof(NwVifVertex) },
+                                                     { sizeof(NwVifVertex) }, { 12, sizeof(NvSkinVertex) } };
     static int bound = -1;
     if (bound == vs && g.now_verts[0] == first && g.now_verts[1] == second) {
         return;
@@ -1028,6 +1036,27 @@ void nv_gpu_draw_skin(const NvState *s, const NvLight *l, const float lv[16], co
     nv_constants(s, lv, uvoff, l->dir[0], sizeof(*l) / 16);
     nv_block(joints, NV_JOINTS * 3);
     nv_streams(NV_VS_SKIN, pos, verts);
+    nv_draw_indices(idx, nidx);
+}
+
+bool nv_gpu_shines(void)
+{
+    return true;
+}
+
+void nv_gpu_draw_shine(const NvState *s, const NvShine *l, const float lv[16], const float uvoff[2], unsigned pos, unsigned verts,
+                       unsigned joints, unsigned idx, uint32_t nidx)
+{
+    const int vs = joints ? NV_VS_SHINE_SKIN : NV_VS_SHINE;
+    if (!verts || (joints && !pos) || !idx || !nidx) {
+        return;
+    }
+    nv_state(s, vs);
+    nv_constants(s, lv, uvoff, l->u, sizeof(*l) / 16);
+    if (joints) {
+        nv_block(joints, NV_JOINTS * 3);
+    }
+    nv_streams(vs, joints ? pos : verts, joints ? verts : 0);
     nv_draw_indices(idx, nidx);
 }
 

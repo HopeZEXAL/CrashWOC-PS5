@@ -369,7 +369,7 @@ static void nw_rndr_emit(struct rndrstream_s *stream)
     for (NwRecord *r = stream->t_base.voidptr; r; r = r->next) {
         __builtin_prefetch(r->next);
         NwViewSnap *v = (NwViewSnap *)r->view;
-        NwCmd *c = nw_packet_cmd(nw_packet_building());
+        NwCmd *c = nw_packet_cmd_raw(nw_packet_building());
         if (v->frame != nw_frame + 1) {
             NwView *copy = nw_packet_view(nw_packet_building(), &v->index);
             if (copy) {

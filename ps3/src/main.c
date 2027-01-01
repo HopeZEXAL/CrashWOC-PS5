@@ -452,9 +452,9 @@ static void nw_vt_measure(bool drawn)
         int busy = 0, steps = 0, scene = 0;
         const int games = nw_ps2video_busy(&busy, &steps, &scene);
         if (games) {
-            nw_log_info(NW_LOG_GAME, "  the game made %d frames: %.1f ms each, %.1f its steps, %.1f its scene, %.2f waiting for the sound", games,
+            nw_log_info(NW_LOG_GAME, "  the game made %d frames: %.1f ms each, %.1f its steps, %.1f its scene, %.2f waiting for the sound; sound held %d ms, left out %d ms", games,
                         busy / 1000.0 / games, steps / 1000.0 / games, scene / 1000.0 / games,
-                        nw_nusound_waited_us() / 1000.0 / games);
+                        nw_nusound_waited_us() / 1000.0 / games, nw_nusound_held_ms(), nw_audio_left_out_ms());
         }
         slowest = drawn_since = 0;
         gpu = 0;

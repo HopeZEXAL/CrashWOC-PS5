@@ -231,6 +231,7 @@ typedef struct NwPacket {
 } NwPacket;
 
 /* NULL on out of memory. */
+NwCmd *nw_packet_cmd_raw(NwPacket *p); /* the caller writes all of it */
 NwCmd *nw_packet_cmd(NwPacket *p);
 NwView *nw_packet_view(NwPacket *p, uint32_t *index);
 NwMtlSnap *nw_packet_mtl(NwPacket *p, uint32_t *index);

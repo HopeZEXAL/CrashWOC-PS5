@@ -897,6 +897,30 @@ static bool nv_water(const NwCmd *c, const NvLit *l, const NwGpuMesh *mesh, unsi
     return true;
 }
 
+/* A mesh's or a skin's texture by its normals: its shine, or the frame behind glass. */
+static void nv_shine(const NwCmd *c, const NvMaterial *m, const NwVuObject *o, unsigned pos, unsigned verts, unsigned joints,
+                     unsigned ibo, uint32_t nidx)
+{
+    float bend[2] = { 1.0f, 1.0f };
+    if (m->glass) {
+        nv_glass_scale(m, bend);
+    }
+    NvShine l;
+    for (int k = 0; k < 4; k++) {
+        l.u[k] = o->uv[0][k] * bend[0];
+        l.v[k] = o->uv[1][k] * bend[1];
+        l.col[k] = (float)nv_byte(m->diffuse[k]) / 255.0f;
+    }
+    const float offset[2] = { o->uv[3][0] * bend[0], o->uv[3][1] * bend[1] };
+    NvState s[2];
+    const uint32_t passes = nv_states(c, m, nv_one_alpha(nv_byte(m->diffuse[3])), s);
+    for (uint32_t k = 0; k < passes; k++) {
+        nv_gpu_draw_shine(&s[k], &l, o->lv, offset, pos, verts, joints, ibo, nidx);
+        nv.stats.draws++;
+        nv.stats.tris += nidx / 3;
+    }
+}
+
 static void nv_mesh(const NwCmd *c)
 {
     const NwGpuMesh *mesh = c->mesh;
@@ -936,6 +960,10 @@ static void nv_mesh(const NwCmd *c)
     nv_object(c, program, &l.o);
     if (program == NW_VU_TRIGLASS || (program == NW_VU_WATER && nv_gpu_water())) {
         nv_glass(&m);
+    }
+    if (((program == NW_VU_TRIXUV && !m.surf) || (program == NW_VU_TRIGLASS && m.glass)) && nv_gpu_shines()) {
+        nv_shine(c, &m, &l.o, 0, mesh->vbo, 0, ibo, nidx);
+        return;
     }
     if ((program == NW_VU_TRIC || program == NW_VU_TRICDV) && !m.surf && nv_gpu_lights()) {
         NvLight light;
@@ -1259,6 +1287,21 @@ static void nv_skin(const NwCmd *c)
         nv.stats.skin_verts += s->skin.nverts;
         return;
     }
+    if (program == NW_VU_SKNGLASS) {
+        nv_glass(&m);
+    }
+    if (k->gpu && nv_gpu_shines() && ((program == NW_VU_SKINXUV && !m.surf) || (program == NW_VU_SKNGLASS && m.glass))) {
+        NwVuObject o;
+        nv_object(c, program, &o);
+        const unsigned joints = nv_skin_palette(c);
+        const unsigned pos = shape == (const float (*)[3])k->base ? k->pos : nv_gpu_frame_data(shape, s->skin.nverts * sizeof(*shape));
+        if (!joints || !pos) {
+            nv.stats.dropped++;
+            return;
+        }
+        nv_shine(c, &m, &o, pos, k->verts, joints, s->ibo, s->skin.ntris * 3);
+        return;
+    }
     NvVertex *out = nv_gpu_verts(s->skin.nverts);
     if (!out) {
         nv.stats.dropped++;
@@ -1275,11 +1318,8 @@ static void nv_skin(const NwCmd *c)
     NvLit l = { .program = program, .m = &m };
     nv_object(c, program, &l.o);
     float bend[2] = { 1.0f, 1.0f };
-    if (program == NW_VU_SKNGLASS) {
-        nv_glass(&m);
-        if (m.glass) {
-            nv_glass_scale(&m, bend);
-        }
+    if (m.glass) {
+        nv_glass_scale(&m, bend);
     }
     const float (*joints)[16] = (const float (*)[16])&nv.p->joints[c->first];
     for (uint32_t j = 0; j < c->count; j++) {

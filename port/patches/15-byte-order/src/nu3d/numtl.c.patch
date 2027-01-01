@@ -1,0 +1,13 @@
+--- a/src/nu3d/numtl.c
++++ b/src/nu3d/numtl.c
+@@ -267,6 +267,10 @@ void NuMtlAnimate(float dt) {
+ 
+     sinetime += dt;
+     for (mtl = smlist; mtl; mtl = mtl->snext) {
++#ifdef NW_HOST
++        /* They mostly lie in the list's order, evenly apart: four ahead by this one's step. */
++        __builtin_prefetch((const char *)&mtl->du + ((const char *)mtl->snext - (const char *)mtl) * 4);
++#endif
+         switch (mtl->uanmmode) {
+         case 0:
+             break;

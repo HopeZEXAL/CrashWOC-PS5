@@ -23,6 +23,8 @@ bool nw_nusound_start_thread(void);
 int nw_nusound_thread_us(int *behind);
 /* The time the game waited for the thread at its commands since the last call, in us. */
 int nw_nusound_waited_us(void);
+/* How long the SPU stood still since the last call as the thread was late (PS3), in ms. */
+int nw_nusound_held_ms(void);
 
 void nw_nusound_cd_moved(void);
 

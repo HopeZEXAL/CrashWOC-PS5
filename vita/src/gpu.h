@@ -131,6 +131,18 @@ void nv_gpu_draw_lit(const NvState *s, const NvLight *l, const float lv[16], con
 /* joints: NV_JOINTS x 3 rows (x, y, z of p x joint) of four floats, for column vectors. uvoff in whole textures. */
 void nv_gpu_draw_skin(const NvState *s, const NvLight *l, const float lv[16], const float uvoff[2], unsigned pos,
                       unsigned verts, unsigned joints, unsigned idx, uint32_t nidx);
+/* One colour and a texture by the normal: the shine on metal, and glass. Where it lies on a draw_lit's or draw_skin's surface
+ * it is at the same depth to the last bit, which the processor's own sums are not. */
+typedef struct NvShine {
+    float u[4], v[4]; /* the normal x these */
+    float col[4];     /* 0 to 1 */
+} NvShine;
+
+/* Whether nv_gpu_draw_shine works. */
+bool nv_gpu_shines(void);
+/* joints 0: verts are NwVifVertex and pos is not read; else as nv_gpu_draw_skin. uvoff in whole textures. */
+void nv_gpu_draw_shine(const NvState *s, const NvShine *l, const float lv[16], const float uvoff[2], unsigned pos,
+                       unsigned verts, unsigned joints, unsigned idx, uint32_t nidx);
 /* A particle as its set holds it (NwPtl): place, birth, way, how fast it ages. */
 typedef struct NvParticles {
     unsigned table; /* nv_gpu_frame_data's: NV_PARTICLE_STEPS x three of four floats, as the shader says */
