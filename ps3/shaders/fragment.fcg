@@ -1,4 +1,4 @@
-/* The renderer's fragment programs: TEX a texture, FX as NV_FX_* in gpu_rsx.c. None has a uniform, as the RSX keeps
+/* The renderer's fragment programs: TEX a texture, 2 the copy of the frame at the pixel (vSpot) moved by vUv, with its fog in it, FX as NV_FX_* in gpu_rsx.c. None has a uniform, as the RSX keeps
  * those in the program; the alpha test is the RSX's own. */
 #define NONE 0
 #define MIX 1
@@ -12,7 +12,13 @@ float4 main(float2 vUv : TEXCOORD0, float4 vCol : TEXCOORD1, float4 vFog : TEXCO
     float4 vCone : TEXCOORD4, uniform sampler2D uTex : TEXUNIT0, uniform sampler2D uFog : TEXUNIT1) : COLOR
 {
     float4 c = vCol;
-#if TEX
+#if TEX == 2
+    c.xyz = c.xyz * tex2D(uTex, vSpot.xy / vSpot.w + vUv).xyz;
+#if FX == MIX
+    c.xyz = c.xyz + tex2D(uFog, float2(vFog.x / vFog.w, 0.25f)).xyz * (1.0f - vCol.xyz);
+#endif
+    return c;
+#elif TEX
     c = c * tex2D(uTex, vUv);
 #endif
 #if FX == MIX || FX == DIM || FX == DARK

@@ -54,6 +54,8 @@ static struct {
     uint32_t ntables;
     unsigned snapshot; /* the picture behind the pause screen, 0 none */
     bool snapped;
+    unsigned copy; /* nv_gpu_frame_copy's, 0 none */
+    uint32_t copied, drawn, copies; /* the last draws that read it and that drew at all, their commands + 1 */
     bool tinted;   /* NV_STENCIL_ONCE left its counts in the stencil */
     float part[2]; /* of the frame's width, from and to */
     NvStats stats;
@@ -216,6 +218,7 @@ typedef struct NvMaterial {
     unsigned gpu, own;  /* tex's, or a recoloured one; tex's */
     bool picture;       /* the pause screen's */
     const NwSurf *surf; /* it reads the frame: drawn as a tint over what is there, without the ripples */
+    bool glass;         /* or it does read it: gpu is a copy, the texcoords how far it is bent */
     bool shadows; /* the volume shadows' mask */
 } NvMaterial;
 
@@ -350,7 +353,12 @@ static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvSta
         out[0] = s;
         return 1;
     }
-    if (m->surf) { /* nv_tint made its colours */
+    if (m->glass) { /* the copy's alpha does not count */
+        s.glass = true;
+        s.linear = s.clamp_u = s.clamp_v = true;
+        s.scale[3] = 255.0f / 128.0f;
+    }
+    if (m->surf && !m->glass) { /* nv_tint made its colours */
         s.blend = s.twice = true;
         s.fog = NV_FOG_NONE;
         s.stencil = NV_STENCIL_ONCE; /* the game lays the near side over the far one, all of the same copy of the frame */
@@ -415,6 +423,34 @@ static uint32_t nv_states(const NwCmd *c, const NvMaterial *m, NvAlpha va, NvSta
 static uint8_t nv_byte(float v)
 {
     return (uint8_t)(v < 0.0f ? 0.0f : v > 255.0f ? 255.0f : v);
+}
+
+/* What reads the frame gets a copy of it, one for all such draws in a row: retail's read what the ones before them drew,
+ * a pixel late. Each copy is a millisecond of the RSX's, so past a few a frame they are not taken again. */
+#define NV_COPIES 3
+
+static void nv_glass(NvMaterial *m)
+{
+    if (!m->surf || (nv.shadows && m->surf->addr == nv.shadows)) {
+        return;
+    }
+    if (!nv.copy || (nv.copied != nv.drawn && nv.copies < NV_COPIES)) {
+        nv.copy = nv_gpu_frame_copy();
+        nv.copies++;
+        nv.stats.copies++;
+    }
+    if (nv.copy) {
+        nv.copied = nv.cmd + 1;
+        m->glass = true;
+        m->gpu = m->own = nv.copy;
+    }
+}
+
+/* What the glass's texcoords, in parts of the game's texture, are of the frame. */
+static void nv_glass_scale(const NvMaterial *m, float out[2])
+{
+    out[0] = m->vu[2] * (float)m->surf->tw / (float)nv.width;
+    out[1] = m->vu[2] * (float)m->surf->th / (float)nv.height;
 }
 
 /* A copy of the frame x colour, laid over the frame it came from: what is there x (1 + alpha x (colour - 1)). */
@@ -702,15 +738,19 @@ static void nv_shiny(const NwCmd *c, const NvLit *l, NvVertex *v, const NwVifMes
     const NwVifVertex *in = mesh->verts;
     const uint32_t n = mesh->nverts;
     NvVertex one = { .col = { nv_byte(m->diffuse[0]), nv_byte(m->diffuse[1]), nv_byte(m->diffuse[2]), nv_byte(m->diffuse[3]) } };
-    if (m->surf) {
+    float bend[2] = { 1.0f, 1.0f };
+    if (m->glass) {
+        nv_glass_scale(m, bend);
+    } else if (m->surf) {
         nv_tint(m, &one, 1);
     }
     uint32_t col;
     memcpy(&col, one.col, sizeof(col));
     if (l->program != NW_VU_WATER) {
         const float (*u)[4] = l->o.uv;
-        const nv4 u0 = { u[0][0], u[1][0] }, u1 = { u[0][1] / 4096.0f, u[1][1] / 4096.0f },
-                  u2 = { u[0][2] / 4096.0f, u[1][2] / 4096.0f }, u3 = { u[3][0], u[3][1] };
+        const float bu = bend[0], bv = bend[1], tu = bu / 4096.0f, tv = bv / 4096.0f;
+        const nv4 u0 = { u[0][0] * bu, u[1][0] * bv }, u1 = { u[0][1] * tu, u[1][1] * tv },
+                  u2 = { u[0][2] * tu, u[1][2] * tv }, u3 = { u[3][0] * bu, u[3][1] * bv };
         for (uint32_t i = 0; i < n; i++, in++, v++) {
             __builtin_prefetch(in + 6);
             nv_put(v->pos, r0 * in->pos[0] + r1 * in->pos[1] + r2 * in->pos[2] + r3);
@@ -824,8 +864,14 @@ static bool nv_water(const NwCmd *c, const NvLit *l, const NwGpuMesh *mesh, unsi
     }
     const NvMaterial *m = l->m;
     NvVertex one = { .col = { nv_byte(m->diffuse[0]), nv_byte(m->diffuse[1]), nv_byte(m->diffuse[2]), nv_byte(m->diffuse[3]) } };
-    NvWater w = { { 0 } };
-    if (m->surf) { /* no texture */
+    NvWater w = { .by = { 0 } };
+    if (m->glass) {
+        float bend[2];
+        nv_glass_scale(m, bend);
+        w.share = bend[0];
+        w.share_v = bend[1];
+        w.most[0] = w.most[1] = 1e6f;
+    } else if (m->surf) { /* no texture */
         nv_tint(m, &one, 1);
     } else {
         const NwView *view = &nv.p->views[c->view];
@@ -836,7 +882,7 @@ static bool nv_water(const NwCmd *c, const NvLit *l, const NwGpuMesh *mesh, unsi
             w.from[k] = (half[k] + (float)view->xyoffset[k] + size * 8.0f - 32768.0f) * scale;
             w.most[k] = 1e6f; /* the game's holds the last pixel, which by the vertex bends all of a large triangle */
         }
-        w.share = m->vu[2];
+        w.share = w.share_v = m->vu[2];
     }
     for (int k = 0; k < 4; k++) {
         w.col[k] = (float)one.col[k] / 255.0f;
@@ -888,6 +934,9 @@ static void nv_mesh(const NwCmd *c)
         return;
     }
     nv_object(c, program, &l.o);
+    if (program == NW_VU_TRIGLASS || (program == NW_VU_WATER && nv_gpu_water())) {
+        nv_glass(&m);
+    }
     if ((program == NW_VU_TRIC || program == NW_VU_TRICDV) && !m.surf && nv_gpu_lights()) {
         NvLight light;
         const bool all = program == NW_VU_TRICDV; /* the light is over the vertex colour, not added to it */
@@ -905,7 +954,7 @@ static void nv_mesh(const NwCmd *c)
         }
         return;
     }
-    if (program == NW_VU_TRIGLASS && m.surf && c->mtl != NW_MTL_NONE && nv.p->mtls[c->mtl].gem.role == NW_GEM_BODY &&
+    if (program == NW_VU_TRIGLASS && m.surf && !m.glass && c->mtl != NW_MTL_NONE && nv.p->mtls[c->mtl].gem.role == NW_GEM_BODY &&
         nv_gem(c, &l, mesh, ibo, nidx)) {
         return;
     }
@@ -1225,6 +1274,13 @@ static void nv_skin(const NwCmd *c)
     }
     NvLit l = { .program = program, .m = &m };
     nv_object(c, program, &l.o);
+    float bend[2] = { 1.0f, 1.0f };
+    if (program == NW_VU_SKNGLASS) {
+        nv_glass(&m);
+        if (m.glass) {
+            nv_glass_scale(&m, bend);
+        }
+    }
     const float (*joints)[16] = (const float (*)[16])&nv.p->joints[c->first];
     for (uint32_t j = 0; j < c->count; j++) {
         /* The palette's last column is not meant to count: the VU transforms by three rows and adds the fourth. */
@@ -1275,11 +1331,15 @@ static void nv_skin(const NwCmd *c)
             memcpy(o->col, base, 4);
             for (int k = 0; k < 2; k++) {
                 const float *u = l.o.uv[k];
-                o->uv[k] = u[0] * n[0] + u[1] * n[1] + u[2] * n[2] + l.o.uv[3][k];
+                o->uv[k] = (u[0] * n[0] + u[1] * n[1] + u[2] * n[2] + l.o.uv[3][k]) * bend[k];
             }
         }
     }
     nv.stats.skin_verts += s->skin.nverts;
+    if (m.glass) {
+        nv_draw_made(c, &m, nv_one_alpha(base[3]), out, s->skin.nverts, s->ibo, s->skin.ntris * 3);
+        return;
+    }
     nv_draw(c, &m, nv_one_alpha(base[3]), out, s->skin.nverts, s->ibo, s->skin.ntris * 3);
 }
 
@@ -2006,6 +2066,8 @@ static void nv_run(const NwPacket *p)
     nv.shadows = 0;
     nv.tinted = false;
     nv.gpu_waves = 0;
+    nv.copy = 0;
+    nv.copied = nv.drawn = nv.copies = 0;
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
         nv_ahead(p, i);
@@ -2086,6 +2148,7 @@ static void nv_run(const NwPacket *p)
         default:
             break;
         }
+        nv.drawn = i + 1;
     }
     nv.waves = NULL;
     nv.stats.ns[now] += (uint32_t)(SDL_GetTicksNS() - since);

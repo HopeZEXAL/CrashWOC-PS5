@@ -56,6 +56,7 @@ typedef struct NvState {
     bool fog_far; /* the fog of the farthest depth, not of its own */
     float ref;
     unsigned tex; /* 0 none */
+    bool glass;   /* tex is nv_gpu_frame_copy's, read at the pixel itself moved by the texcoords; the fog (NV_FOG_MIX) is in it */
     bool clamp_u, clamp_v, linear;
     int scissor[4]; /* x0, y0, x1, y1 in pixels, inclusive */
     float scale[4]; /* on the vertex colour */
@@ -76,6 +77,8 @@ void nv_gpu_texture_free(unsigned tex);
 void nv_gpu_idle(void);
 /* Between frames: keeps the last one as a texture until the next call; 0 when it cannot, or keep is false. */
 unsigned nv_gpu_keep(bool keep);
+/* The frame as it is now, for NvState.glass, until the next call; 0: this cannot. */
+unsigned nv_gpu_frame_copy(void);
 
 /* The first waits for the GPU to be done with an earlier frame: that long, in microseconds, since the last call. */
 uint32_t nv_gpu_waited_us(void);
@@ -143,7 +146,7 @@ bool nv_gpu_particles(void);
 void nv_gpu_draw_particles(const NvState *s, const float lv[16], const NvParticles *l);
 /* The moving water of a mesh of NwVifVertex: the texcoords from the place on the screen and the wave. */
 typedef struct NvWater {
-    float by[2], from[2], most[2], share, unused;
+    float by[2], from[2], most[2], share, share_v; /* share_v: share, but where the draw is glass */
     float col[4]; /* 0 to 1 */
 } NvWater;
 

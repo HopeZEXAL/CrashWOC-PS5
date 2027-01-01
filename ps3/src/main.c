@@ -118,7 +118,7 @@ static _Noreturn void nw_vt_fail(const char *what, const char *why)
         nw_screen_print(5 + i, NW_SCREEN_WHITE, "%s", why);
         why += SDL_min(SDL_strlen(why), NW_SCREEN_COLS);
     }
-    nw_screen_print(15, NW_SCREEN_GREY, "The log is " NW_VT_ROOT NW_PATHS_LOG);
+    nw_screen_print(15, NW_SCREEN_GREY, "The log is %s", nw_trace_path());
     nw_screen_print(17, NW_SCREEN_WHITE, "X: exit");
     nw_screen_show();
     nw_vt_ask(NW_PAD_CROSS);
@@ -406,12 +406,13 @@ static void nw_vt_measure(bool drawn)
     static unsigned steps;
     static unsigned frames, seconds;
     static uint32_t cpu, wait, slowest;
-    static uint64_t parts[NV_TIMES], gpu;
+    static uint64_t parts[NV_TIMES], gpu, copies;
     static unsigned drawn_since;
     static uint32_t draws, tris;
     uint64_t now = SDL_GetTicksNS();
     if (drawn) {
         NvStats s = nv_render_stats();
+        copies += s.copies;
         frames++;
         cpu += s.cpu_us;
         wait += s.wait_us;
@@ -439,10 +440,10 @@ static void nw_vt_measure(bool drawn)
                     (double)(e - edges) / secs, (int)(mem.uordblks >> 20), nw_nusound_thread_us(NULL) / 1000);
         if (drawn_since) {
             const double each = 1e6 * drawn_since;
-            nw_log_info(NW_LOG_GFX, "  of a frame's drawing: meshes %.1f ms, characters %.1f, particles %.1f, loose triangles %.1f, waiting for the GPU %.1f",
+            nw_log_info(NW_LOG_GFX, "  of a frame's drawing: meshes %.1f ms, characters %.1f, particles %.1f, loose triangles %.1f, waiting for the GPU %.1f; %.1f copies of it for the glass",
                         (double)parts[NV_TIME_MESHES] / each, (double)parts[NV_TIME_SKINS] / each,
                         (double)parts[NV_TIME_PARTICLES] / each, (double)parts[NV_TIME_VERTS] / each,
-                        (double)gpu / 1000.0 / drawn_since);
+                        (double)gpu / 1000.0 / drawn_since, (double)copies / drawn_since);
         }
         NvHeapState rsx;
         nv_heap_state(&rsx);
@@ -457,6 +458,7 @@ static void nw_vt_measure(bool drawn)
         }
         slowest = drawn_since = 0;
         gpu = 0;
+        copies = 0;
         SDL_zeroa(parts);
     }
     since = now;

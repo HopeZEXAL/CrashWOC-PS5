@@ -378,7 +378,7 @@ void NuLgtArcLaserDraw(int paused)
                     q[k].pos[3] = 1.0f;
                     q[k].tex[0] = u[k] * 4096.0f;
                     q[k].tex[1] = v[k] * 4096.0f;
-                    memcpy(q[k].col, l->rgba, 4);
+                    nw_le_copy(q[k].col, l->rgba, 4, 4); /* retail puts the colour there as a word */
                 }
                 v6 = nw_rndr_quad(v6, q);
             }

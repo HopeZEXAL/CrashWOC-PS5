@@ -571,6 +571,12 @@ void nv_gpu_idle(void)
     sceGxmFinish(g.context);
 }
 
+/* Reading a frame ends its scene, and a tile GPU stores and loads it all for that. */
+unsigned nv_gpu_frame_copy(void)
+{
+    return 0;
+}
+
 unsigned nv_gpu_keep(bool keep)
 {
     g.kept = -1;

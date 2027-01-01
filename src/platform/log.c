@@ -94,7 +94,20 @@ static SDL_IOStream *nw_log_again(SDL_IOStream *old)
 }
 
 #ifdef __PS3__
-void nw_trace_text(const char *text, size_t size); /* ps3/src/trace.c: kept when the console is switched off */
+void nw_trace_text(const char *text, size_t size); /* ps3/src/trace.c: the PS3's one log file, kept when it is switched off */
+
+static size_t SDLCALL nw_log_sink(void *user, const void *data, size_t size, SDL_IOStatus *status)
+{
+    (void)user, (void)status;
+    nw_trace_text(data, size);
+    return size;
+}
+
+static Sint64 SDLCALL nw_log_sink_size(void *user)
+{
+    (void)user;
+    return 0;
+}
 #endif
 
 static void nw_log_drain(void)
@@ -106,9 +119,6 @@ static void nw_log_drain(void)
     SDL_memcpy(nw_log_late.out, nw_log_late.text, n);
     nw_log_late.size = 0;
     SDL_UnlockSpinlock(&nw_log.lock);
-#ifdef __PS3__
-    nw_trace_text(nw_log_late.out, n);
-#endif
     if (n && file) {
         const bool wrote = SDL_WriteIO(file, nw_log_late.out, n) == n;
         SDL_FlushIO(file);
@@ -596,6 +606,21 @@ static bool nw_log_start(SDL_IOStream *file)
     return true;
 }
 
+#ifdef __PS3__
+bool nw_log_open(const char *root)
+{
+    SDL_IOStreamInterface trace;
+    SDL_INIT_INTERFACE(&trace);
+    trace.write = nw_log_sink;
+    trace.size = nw_log_sink_size;
+    if (!nw_log_start(SDL_OpenIO(&trace, NULL))) {
+        return false;
+    }
+    nw_log_late_start();
+    nw_log_header(root);
+    return true;
+}
+#else
 bool nw_log_open(const char *root)
 {
     char *path = NULL, *previous = NULL;
@@ -614,7 +639,7 @@ bool nw_log_open(const char *root)
     nw_log_capture_stdio();
 #endif
     nw_log_start(file);
-#if defined(__vita__) || defined(__PS3__)
+#ifdef __vita__
     SDL_asprintf(&nw_log_late.path, "%s" NW_PATHS_LOG, root);
     nw_log_late_start();
 #endif
@@ -626,6 +651,7 @@ bool nw_log_open(const char *root)
     SDL_free(crashes);
     return true;
 }
+#endif
 
 bool nw_log_open_file(const char *path)
 {

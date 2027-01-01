@@ -1,6 +1,6 @@
 # CrashWOC-PS3: the PS3 title. decomp.cmake links the game into it.
 set(NW_PS3_TITLEID "NWCRASH01")
-set(NW_PS3_VERSION "00.15")
+set(NW_PS3_VERSION "00.16")
 set(NW_PS3_CONTENT "UP0001-${NW_PS3_TITLEID}_00-CRASHWOCNUWORLD0")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 

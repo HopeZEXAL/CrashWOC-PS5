@@ -32,6 +32,7 @@
 #define NV_TYPE_U8_INT 7 /* 0 to 255 */
 
 enum { NV_VS_MESH, NV_VS_CLIP, NV_VS_LIT, NV_VS_SKIN, NV_VS_PARTICLE, NV_VS_WATER, NV_VS_COUNT };
+enum { NV_FS_PLAIN, NV_FS_TEXTURE, NV_FS_GLASS, NV_FS_KINDS }; /* the glass has NV_FX_NONE and _MIX alone */
 enum { NV_FX_NONE, NV_FX_MIX, NV_FX_DIM, NV_FX_ALPHA, NV_FX_MIX_COLOURED, NV_FX_DIM_COLOURED, NV_FX_DARK, NV_FX_COUNT };
 /* ps3/shaders/vertex.vcg's registers. */
 enum { NV_C_LV = 0, NV_C_MISC = 4, NV_C_SCALE = 5, NV_C_LIGHT = 6, NV_C_SPOT = 15, NV_C_CONE = 16, NV_C_LIST = 17, NV_C_UV = 18, NV_C_BLOCK = 32 };
@@ -58,12 +59,12 @@ static struct {
     int back, front, kept, show;
     bool scaled, drawn, ready, full;
     bool written; /* its own memory since the RSX last forgot what it had read of it */
-    NvTexture picture;
+    NvTexture picture, copy;
 
     const rsxVertexProgram *vs[NV_VS_COUNT];
     const void *vs_code[NV_VS_COUNT];
-    const rsxFragmentProgram *fs[2][NV_FX_COUNT];
-    uint32_t fs_at[2][NV_FX_COUNT];
+    const rsxFragmentProgram *fs[NV_FS_KINDS][NV_FX_COUNT];
+    uint32_t fs_at[NV_FS_KINDS][NV_FX_COUNT];
     uint16_t *quads;
     float *corners;
 
@@ -77,7 +78,7 @@ static struct {
     /* what the RSX has */
     int now_vs, now_fs, now_depth, now_stencil, now_blend, now_mask, now_test, now_sampler, now_scissor[4];
     unsigned now_tex, now_block;
-    bool now_fog;
+    bool now_fog, now_glass;
     uint32_t now_verts[2];
 } g;
 
@@ -393,7 +394,7 @@ bool nv_gpu_init(void)
         rsxVertexProgramGetUCode(g.vs[i], &code, &size);
         g.vs_code[i] = code;
     }
-    for (int i = 0; i < 2 * NV_FX_COUNT; i++) {
+    for (int i = 0; i < NV_FS_GLASS * NV_FX_COUNT + 2; i++) {
         uint32_t size;
         void *code;
         const rsxFragmentProgram *fs = (const rsxFragmentProgram *)(const void *)nv_fragment_programs[i];
@@ -561,33 +562,57 @@ void nv_gpu_idle(void)
     nv_finish();
 }
 
+static void nv_picture_texture(NvTexture *t, uint32_t offset, uint32_t pitch)
+{
+    SDL_zerop(t);
+    t->levels = 1;
+    t->gcm.format = GCM_TEXTURE_FORMAT_A8R8G8B8 | GCM_TEXTURE_FORMAT_LIN;
+    t->gcm.width = NV_WIDTH;
+    t->gcm.height = NV_HEIGHT;
+    t->gcm.pitch = pitch;
+    t->gcm.mipmap = 1;
+    t->gcm.dimension = GCM_TEXTURE_DIMS_2D;
+    t->gcm.depth = 1;
+    t->gcm.location = GCM_LOCATION_RSX;
+    t->gcm.offset = offset;
+    t->gcm.remap = GCM_TEXTURE_REMAP_MODE(GCM_TEXTURE_REMAP_ORDER_XYXY, GCM_TEXTURE_REMAP_COLOR_A, GCM_TEXTURE_REMAP_COLOR_R,
+                                                 GCM_TEXTURE_REMAP_COLOR_G, GCM_TEXTURE_REMAP_COLOR_B, GCM_TEXTURE_REMAP_TYPE_REMAP,
+                                                 GCM_TEXTURE_REMAP_TYPE_REMAP, GCM_TEXTURE_REMAP_TYPE_REMAP,
+                                                 GCM_TEXTURE_REMAP_TYPE_REMAP);
+}
+
 unsigned nv_gpu_keep(bool keep)
 {
     g.kept = -1;
     if (!keep || !g.drawn) {
         return 0;
     }
-    SDL_zero(g.picture);
-    g.picture.levels = 1;
-    g.picture.gcm = g.fog;
-    g.picture.gcm.format = GCM_TEXTURE_FORMAT_A8R8G8B8 | GCM_TEXTURE_FORMAT_LIN;
-    g.picture.gcm.width = NV_WIDTH;
-    g.picture.gcm.height = NV_HEIGHT;
-    g.picture.gcm.pitch = g.pitch;
-    g.picture.gcm.mipmap = 1;
-    g.picture.gcm.dimension = GCM_TEXTURE_DIMS_2D;
-    g.picture.gcm.depth = 1;
-    g.picture.gcm.location = GCM_LOCATION_RSX;
-    g.picture.gcm.offset = g.offset[g.front];
-    g.picture.gcm.remap = GCM_TEXTURE_REMAP_MODE(GCM_TEXTURE_REMAP_ORDER_XYXY, GCM_TEXTURE_REMAP_COLOR_A, GCM_TEXTURE_REMAP_COLOR_R,
-                                                 GCM_TEXTURE_REMAP_COLOR_G, GCM_TEXTURE_REMAP_COLOR_B, GCM_TEXTURE_REMAP_TYPE_REMAP,
-                                                 GCM_TEXTURE_REMAP_TYPE_REMAP, GCM_TEXTURE_REMAP_TYPE_REMAP,
-                                                 GCM_TEXTURE_REMAP_TYPE_REMAP);
+    nv_picture_texture(&g.picture, g.offset[g.front], g.pitch);
     g.kept = g.front;
     if (g.back == g.kept) {
         g.back = (g.back + 1) % NV_BUFFERS;
     }
     return nv_address(&g.picture);
+}
+
+static void nv_forget(void);
+
+unsigned nv_gpu_frame_copy(void)
+{
+    if (!g.copy.mem) {
+        void *mem = nv_local((size_t)g.pitch * NV_HEIGHT);
+        if (!mem) {
+            return 0;
+        }
+        nv_picture_texture(&g.copy, nv_address(mem) - g.local, g.pitch);
+        g.copy.mem = mem;
+    }
+    rsxSetWaitForIdle(g.ctx);
+    rsxSetTransferImage(g.ctx, GCM_TRANSFER_LOCAL_TO_LOCAL, g.copy.gcm.offset, g.pitch, 0, 0, g.offset[g.back], g.pitch, 0, 0, NV_WIDTH,
+                        NV_HEIGHT, 4);
+    rsxSetWaitForIdle(g.ctx);
+    nv_forget();
+    return nv_address(&g.copy);
 }
 
 static void *nv_frame_alloc(uint32_t size)
@@ -741,7 +766,7 @@ void nv_gpu_begin(void)
     g.now_scissor[0] = -1;
     g.now_tex = g.now_block = 0;
     g.now_verts[0] = g.now_verts[1] = 0;
-    g.now_fog = false;
+    g.now_fog = g.now_glass = false;
     static const float zero[4];
     rsxLoadVertexProgramParameterBlock(g.ctx, NV_C_SPOT, 1, zero);
     rsxLoadVertexProgramParameterBlock(g.ctx, NV_C_CONE, 1, zero);
@@ -800,10 +825,12 @@ static void nv_state(const NvState *s, int vs)
         g.now_vs = vs;
         rsxLoadVertexProgram(g.ctx, g.vs[vs], g.vs_code[vs]);
     }
-    const int fs = (t != NULL) * NV_FX_COUNT + fx;
+    const int kind = !t ? NV_FS_PLAIN : s->glass ? NV_FS_GLASS : NV_FS_TEXTURE;
+    fx = kind == NV_FS_GLASS && fx != NV_FX_NONE ? NV_FX_MIX : fx;
+    const int fs = kind * NV_FX_COUNT + fx;
     if (g.now_fs != fs) {
         g.now_fs = fs;
-        rsxLoadFragmentProgramLocation(g.ctx, g.fs[t != NULL][fx], g.fs_at[t != NULL][fx], GCM_LOCATION_RSX);
+        rsxLoadFragmentProgramLocation(g.ctx, g.fs[kind][fx], g.fs_at[kind][fx], GCM_LOCATION_RSX);
     }
     if (t) {
         const int sampler = s->clamp_u | s->clamp_v << 1 | s->linear << 2;
@@ -817,13 +844,21 @@ static void nv_state(const NvState *s, int vs)
             nv_sampler(0, t, sampler);
         }
     }
-    if (fx != NV_FX_NONE && fx != NV_FX_ALPHA && !g.now_fog) {
+    if (fx != NV_FX_NONE && fx != NV_FX_ALPHA && (!g.now_fog || (fx == NV_FX_DARK && g.now_glass))) {
+        g.now_glass = false;
         const NvTexture fog = { .gcm = g.fog, .levels = 1 };
         g.now_fog = true;
         rsxLoadTexture(g.ctx, 1, &g.fog);
         nv_sampler(1, &fog, 7);
         const float cone[4] = { g.cone[0], g.cone[1], NV_WIDTH * 0.5f, NV_HEIGHT * 0.5f };
         rsxLoadVertexProgramParameterBlock(g.ctx, NV_C_SPOT, 1, g.spot);
+        rsxLoadVertexProgramParameterBlock(g.ctx, NV_C_CONE, 1, cone);
+    }
+    if (kind == NV_FS_GLASS && !g.now_glass) { /* vSpot is the place on the screen, from 0 to 1 */
+        static const float spot[4] = { 0.0f, 0.0f, 1.0f / NV_WIDTH, 1.0f / NV_HEIGHT };
+        static const float cone[4] = { 0.0f, 0.0f, NV_WIDTH * 0.5f, NV_HEIGHT * 0.5f };
+        g.now_glass = true;
+        rsxLoadVertexProgramParameterBlock(g.ctx, NV_C_SPOT, 1, spot);
         rsxLoadVertexProgramParameterBlock(g.ctx, NV_C_CONE, 1, cone);
     }
     const int depth = s->zalways | s->zwrite << 1;

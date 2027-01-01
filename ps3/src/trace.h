@@ -5,8 +5,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* USRDIR/boot.txt and, with a USB drive in, crashwoc-boot.txt on it; the last start's becomes boot-last.txt. */
+/* crashwoc-log.txt, with the log's lines too: on a USB drive when one is in, else in USRDIR. The starts before it are
+ * crashwoc-log-1.txt and up. */
 void nw_trace_open(void);
+const char *nw_trace_path(void);
 /* The start's next step. */
 void nw_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 /* The log's lines, as they are. */

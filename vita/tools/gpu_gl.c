@@ -68,12 +68,14 @@ static const char vs_water[] = "#version 330 core\n"
     "layout(location=0) in vec4 a_pos; layout(location=1) in vec4 a_tex;\n"
     "layout(std140) uniform Wave { vec4 wave[32]; }; uniform vec4 u_light[3];\n" OUTPUT
     "void main(){ float at=a_tex.z-floor(a_tex.z/32.0)*32.0; vec4 w=wave[int(at)]; vec4 p=u_lv*vec4(a_pos.x,a_pos.y+w.w,a_pos.z,1.0);\n"
-    " vec2 uv=w.xy*u_light[1].z; if(p.w>0.01){ p=vec4(p.xyz/p.w,1.0); uv=min(uv+p.xy*u_light[0].xy+u_light[0].zw,u_light[1].xy); }\n"
+    " vec2 uv=w.xy*u_light[1].zw; if(p.w>0.01){ p=vec4(p.xyz/p.w,1.0); uv=min(uv+p.xy*u_light[0].xy+u_light[0].zw,u_light[1].xy); }\n"
     " gl_Position=p; v_uv=uv; vec4 col=u_light[2];\n" FINISH;
 static const char fs[] =
-    "in vec4 v_col; in vec2 v_uv; in vec2 v_fog; uniform sampler2D u_tex; uniform sampler2D u_fogtex; uniform vec4 u_ref; uniform vec4 u_spot; uniform vec4 u_dark; out vec4 o;\n"
+    "in vec4 v_col; in vec2 v_uv; in vec2 v_fog; uniform sampler2D u_tex; uniform sampler2D u_fogtex; uniform vec4 u_ref; uniform vec4 u_spot; uniform vec4 u_dark; uniform vec4 u_glass; out vec4 o;\n"
     "void main(){ vec4 c=v_col;\n"
-    "#if TEX\n c*=texture(u_tex,v_uv);\n#endif\n"
+    "#if TEX\n if(u_glass.x>0.0){ c.rgb*=texture(u_tex,gl_FragCoord.xy*u_glass.xy+vec2(v_uv.x,-v_uv.y)).rgb;\n"
+    "#if FOG\n c.rgb+=textureProj(u_fogtex,vec3(v_fog.x,0.25*v_fog.y,v_fog.y)).rgb*(1.0-v_col.rgb);\n#endif\n"
+    " o=c; return; }\n c*=texture(u_tex,v_uv);\n#endif\n"
     "#if TEST == 1\n if(c.a<u_ref.x) discard;\n#elif TEST == 2\n if(c.a>=u_ref.x) discard;\n#endif\n"
     "#if FOG\n vec4 f=textureProj(u_fogtex,vec3(v_fog.x,0.25*v_fog.y,v_fog.y));\n"
     "#if FOGCOL\n vec4 mm=textureProj(u_fogtex,vec3(v_fog.x,0.75*v_fog.y,v_fog.y)); vec3 m=mm.rgb*(mm.a*2.0-1.0);\n#else\n float m=f.a;\n#endif\n"
@@ -287,6 +289,24 @@ void nv_gpu_idle(void)
 {
 }
 
+unsigned nv_gpu_frame_copy(void)
+{
+    static GLuint copy;
+    static void (SDLCALL *take)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint);
+    if (SDL_getenv("NV_TINT")) {
+        return 0;
+    }
+    if (!copy) {
+        glGenTextures(1, &copy);
+        take = (void (SDLCALL *)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint))SDL_GL_GetProcAddress("glCopyTexImage2D");
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, copy);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    take(GL_TEXTURE_2D, 0, GL_RGBA8, 0, 0, NV_WIDTH, NV_HEIGHT, 0);
+    return copy;
+}
+
 unsigned nv_gpu_keep(bool keep)
 {
     (void)keep;
@@ -369,6 +389,7 @@ static GLuint state(const NvState *s, int vs)
     glUniform4fv(glGetUniformLocation(p, "u_spot"), 1, g.spot);
     glUniform4f(glGetUniformLocation(p, "u_dark"), g.light[0], g.light[1], 0, 0);
     glUniform1i(glGetUniformLocation(p, "u_fogtex"), 1);
+    glUniform4f(glGetUniformLocation(p, "u_glass"), s->glass ? 1.0f / NV_WIDTH : 0.0f, 1.0f / NV_HEIGHT, 0, 0);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(s->zalways ? GL_ALWAYS : GL_LEQUAL);
     glDepthMask(s->zwrite);

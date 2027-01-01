@@ -12,6 +12,7 @@ enum { NV_TIME_MESHES, NV_TIME_SKINS, NV_TIME_PARTICLES, NV_TIME_VERTS, NV_TIMES
 
 typedef struct NvStats {
     uint32_t draws, tris, skin_verts, dropped;
+    uint32_t copies;  /* of the frame, for the glass */
     uint32_t cpu_us;  /* making the draws */
     uint32_t gpu_us;  /* of cpu_us: waiting for the GPU to be done with an earlier frame */
     uint32_t wait_us; /* for the GPU, before that */

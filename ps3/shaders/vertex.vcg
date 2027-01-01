@@ -91,7 +91,7 @@ void main(
     float at = aTex.z - floor(aTex.z * (1.0f / 32.0f)) * 32.0f;
     float4 w = uBlock[(int)at];
     float4 q = uLv[0] * aPos.x + uLv[1] * (aPos.y + w.w) + uLv[2] * aPos.z + uLv[3];
-    float2 uv = w.xy * uLight[1].z;
+    float2 uv = w.xy * uLight[1].zw;
     float front = q.w > 0.01f ? 1.0f : 0.0f;
     float4 r = float4(q.xyz * (1.0f / max(q.w, 0.01f)), 1.0f);
     p = q + (r - q) * front;
