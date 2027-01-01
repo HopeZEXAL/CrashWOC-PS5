@@ -55,6 +55,7 @@ static struct {
     unsigned snapshot; /* the picture behind the pause screen, 0 none */
     bool snapped;
     unsigned copy; /* nv_gpu_frame_copy's, 0 none */
+    int taken;     /* the target the game itself copied the frame to, whose copy it is; 0 none */
     uint32_t copied, drawn, copies; /* the last draws that read it and that drew at all, their commands + 1 */
     bool tinted;   /* NV_STENCIL_ONCE left its counts in the stencil */
     float part[2]; /* of the frame's width, from and to */
@@ -429,15 +430,37 @@ static uint8_t nv_byte(float v)
  * a pixel late. Each copy is a millisecond of the RSX's, so past a few a frame they are not taken again. */
 #define NV_COPIES 3
 
+static void nv_copy(void)
+{
+    nv.copy = nv_gpu_frame_copy();
+    nv.copies++;
+    nv.stats.copies++;
+    nv.taken = 0;
+}
+
+/* The game's own copy for its glass characters (DoGlass), before they are drawn: the water boss and a fading Crash are
+ * drawn as they are first and then as glass, which is not to show them a second time, bent. */
+static void nv_take(const NwPacket *p, uint32_t at)
+{
+    for (uint32_t i = at + 1; i < p->ncmds; i++) {
+        const NwCmd *c = &p->cmds[i];
+        if ((c->op == NW_CMD_SKIN || c->op == NW_CMD_DRAW) && c->mtl != NW_MTL_NONE && p->mtls[c->mtl].surf.addr == nv.target &&
+            nv_program_of(c->mpg, c->op == NW_CMD_SKIN) == (c->op == NW_CMD_SKIN ? NW_VU_SKNGLASS : NW_VU_TRIGLASS)) {
+            nv_copy();
+            nv.taken = nv.copy ? nv.target : 0;
+            return;
+        }
+    }
+}
+
 static void nv_glass(NvMaterial *m)
 {
     if (!m->surf || (nv.shadows && m->surf->addr == nv.shadows)) {
         return;
     }
-    if (!nv.copy || (nv.copied != nv.drawn && nv.copies < NV_COPIES)) {
-        nv.copy = nv_gpu_frame_copy();
-        nv.copies++;
-        nv.stats.copies++;
+    const bool taken = nv.taken && m->surf->addr == nv.taken;
+    if (!taken && (!nv.copy || nv.taken || (nv.copied != nv.drawn && nv.copies < NV_COPIES))) {
+        nv_copy();
     }
     if (nv.copy) {
         nv.copied = nv.cmd + 1;
@@ -2108,6 +2131,7 @@ static void nv_run(const NwPacket *p)
     nv.gpu_waves = 0;
     nv.copy = 0;
     nv.copied = nv.drawn = nv.copies = 0;
+    nv.taken = 0;
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
         nv_ahead(p, i);
@@ -2151,6 +2175,7 @@ static void nv_run(const NwPacket *p)
         if (!nv.back) {
             if (c->op == NW_CMD_RECT) {
                 nv_pause_part(c);
+                nv_take(p, i);
             }
             nv.stats.dropped++;
             continue;
