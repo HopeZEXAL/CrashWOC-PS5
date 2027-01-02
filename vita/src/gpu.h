@@ -156,6 +156,11 @@ typedef struct NvParticles {
 /* Whether nv_gpu_draw_particles works. */
 bool nv_gpu_particles(void);
 void nv_gpu_draw_particles(const NvState *s, const float lv[16], const NvParticles *l);
+/* What comes after the first, blended and without depth to write, is drawn at half the size in both ways, behind what the frame
+ * has so far; the first is false where this cannot. The second gives it as a texture, whose alpha is how much of the frame still
+ * shows through, and v of its top and bottom. */
+bool nv_gpu_half_begin(void);
+unsigned nv_gpu_half_end(float v[2]);
 /* The moving water of a mesh of NwVifVertex: the texcoords from the place on the screen and the wave. */
 typedef struct NvWater {
     float by[2], from[2], most[2], share, share_v; /* share_v: share, but where the draw is glass */

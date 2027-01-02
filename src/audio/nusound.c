@@ -364,9 +364,61 @@ static uint32_t GetFXSPUAddress(int ID)
     return 0xffffffffu;
 }
 
+#ifdef __PS3__
+/* For the log: the effects started since it was last asked, by their number, and how many of them were still heard when
+ * another took their voice, or started without a volume or a sample. */
+#define NW_PLAYED 64
+static struct {
+    struct {
+        int id;
+        uint16_t started, cut, silent;
+    } sfx[NW_PLAYED];
+    int n, voice[48];
+} nw_played;
+
+static int nw_irx_played_at(int id)
+{
+    for (int i = 0; i < nw_played.n; i++) {
+        if (nw_played.sfx[i].id == id) {
+            return i;
+        }
+    }
+    if (nw_played.n == NW_PLAYED) {
+        return -1;
+    }
+    SDL_zero(nw_played.sfx[nw_played.n]);
+    nw_played.sfx[nw_played.n].id = id;
+    return nw_played.n++;
+}
+
+static void nw_irx_played(int id, int channel, int volume)
+{
+    if (channel < 0 || channel >= 48) {
+        return;
+    }
+    const unsigned core = (unsigned)channel / 24, voice = (unsigned)channel % 24;
+    if (nw_played.voice[channel] && (nw_spu2_keyed(core, voice) || nw_spu2_get_param((uint16_t)(core | voice << 1 | NW_SD_VP_ENVX)) != 0)) {
+        const int was = nw_irx_played_at(nw_played.voice[channel]);
+        if (was >= 0) {
+            nw_played.sfx[was].cut++;
+        }
+    }
+    nw_played.voice[channel] = id;
+    const int at = nw_irx_played_at(id);
+    if (at >= 0) {
+        const uint32_t from = (uint32_t)GetFXSPUAddress(id);
+        nw_played.sfx[at].started++;
+        nw_played.sfx[at].silent += !volume || !from || from >= 2u << 20;
+    }
+}
+#endif
+
 /* Keyed on even when the ID has no sample, from address -1. */
 static void PlayResidentSFX(int ID, int Channel, int VolL, int VolR, int Pitch, int AR)
 {
+#ifdef __PS3__
+    nw_irx_played(ID, Channel, (VolL | VolR) & 0x7FFF);
+#endif
     SetVoiceData(Channel, Pitch, VolL, VolR, GetFXSPUAddress(ID), AR);
     nw_irx_key_on(Channel);
 }
@@ -1387,6 +1439,25 @@ int nw_nusound_held_ms(void)
 {
     return SDL_SetAtomicInt(&nw_irx_thread.held, 0);
 }
+
+#ifdef __PS3__
+void nw_nusound_played(char *out, size_t size)
+{
+    *out = 0;
+    SDL_LockMutex(nw_irx_thread.lock);
+    for (int i = 0; i < nw_played.n; i++) {
+        char one[48];
+        SDL_snprintf(one, sizeof(one), " %x:%d", (unsigned)nw_played.sfx[i].id & 0xFFF, nw_played.sfx[i].started);
+        SDL_strlcat(out, one, size);
+        if (nw_played.sfx[i].cut || nw_played.sfx[i].silent) {
+            SDL_snprintf(one, sizeof(one), "(cut %d, silent %d)", nw_played.sfx[i].cut, nw_played.sfx[i].silent);
+            SDL_strlcat(out, one, size);
+        }
+    }
+    nw_played.n = 0;
+    SDL_UnlockMutex(nw_irx_thread.lock);
+}
+#endif
 
 int nw_nusound_thread_us(int *behind)
 {

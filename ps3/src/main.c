@@ -455,6 +455,9 @@ static void nw_vt_measure(bool drawn)
             nw_log_info(NW_LOG_GAME, "  the game made %d frames: %.1f ms each, %.1f its steps, %.1f its scene, %.2f waiting for the sound; sound held %d ms, left out %d ms", games,
                         busy / 1000.0 / games, steps / 1000.0 / games, scene / 1000.0 / games,
                         nw_nusound_waited_us() / 1000.0 / games, nw_nusound_held_ms(), nw_audio_left_out_ms());
+    static char played[600];
+    nw_nusound_played(played, sizeof(played));
+    nw_log_info(NW_LOG_GAME, "sounds started:%s", played[0] ? played : " none");
         }
         slowest = drawn_since = 0;
         gpu = 0;

@@ -105,7 +105,7 @@ static struct {
     NvVertex *verts;
     uint32_t nverts;
     float fogscale;
-    bool fogcol, dark;
+    bool fogcol, dark, half;
     float spot[4], light[2];
 } g;
 
@@ -321,6 +321,51 @@ unsigned nv_gpu_frame_copy(void)
     return copy;
 }
 
+static GLuint half_fbo, half_tex;
+
+bool nv_gpu_half_begin(void)
+{
+    if (SDL_getenv("NV_NOHALF")) {
+        return false;
+    }
+    if (!half_fbo) {
+        GLuint depth;
+        glGenTextures(1, &half_tex);
+        glBindTexture(GL_TEXTURE_2D, half_tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, NV_WIDTH / 2, NV_HEIGHT / 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glGenFramebuffers(1, &half_fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, half_fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, half_tex, 0);
+        glGenRenderbuffers(1, &depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, depth);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, 0, GL_DEPTH24_STENCIL8, NV_WIDTH / 2, NV_HEIGHT / 2);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, g.fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, half_fbo);
+    glDepthMask(1);
+    glBlitFramebuffer(0, 0, NV_WIDTH, NV_HEIGHT, 0, 0, NV_WIDTH / 2, NV_HEIGHT / 2, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, half_fbo);
+    glViewport(0, 0, NV_WIDTH / 2, NV_HEIGHT / 2);
+    glColorMask(1, 1, 1, 1);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    g.half = true;
+    return true;
+}
+
+unsigned nv_gpu_half_end(float v[2])
+{
+    g.half = false;
+    glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
+    glViewport(0, 0, NV_WIDTH, NV_HEIGHT);
+    v[0] = 1.0f;
+    v[1] = 0.0f;
+    return half_tex;
+}
+
 unsigned nv_gpu_keep(bool keep)
 {
     (void)keep;
@@ -419,13 +464,17 @@ static GLuint state(const NvState *s, int vs)
     } else if (s->blend) {
         glEnable(GL_BLEND);
         glBlendEquationSeparate(eq[s->mode.op], GL_FUNC_ADD);
-        glBlendFuncSeparate(factor(s->mode.src), factor(s->mode.dst), GL_ONE, GL_ZERO);
+        glBlendFuncSeparate(factor(s->mode.src), factor(s->mode.dst), g.half ? GL_ZERO : GL_ONE, g.half ? factor(s->mode.dst) : GL_ZERO);
     } else {
         glDisable(GL_BLEND);
     }
     glEnable(GL_SCISSOR_TEST);
     glScissor(s->scissor[0], NV_HEIGHT - 1 - s->scissor[3], SDL_max(s->scissor[2] - s->scissor[0] + 1, 0),
               SDL_max(s->scissor[3] - s->scissor[1] + 1, 0));
+    if (g.half) {
+        const int x = s->scissor[0] / 2, y = (NV_HEIGHT - 1 - s->scissor[3]) / 2;
+        glScissor(x, y, SDL_max((s->scissor[2] + 2) / 2 - x, 0), SDL_max((NV_HEIGHT - s->scissor[1] + 1) / 2 - y, 0));
+    }
     if (s->tex) {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, s->tex);

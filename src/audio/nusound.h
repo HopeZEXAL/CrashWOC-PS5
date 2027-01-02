@@ -25,6 +25,8 @@ int nw_nusound_thread_us(int *behind);
 int nw_nusound_waited_us(void);
 /* How long the SPU stood still since the last call as the thread was late (PS3), in ms. */
 int nw_nusound_held_ms(void);
+/* The effects started since the last call (PS3), for the log: number:times. */
+void nw_nusound_played(char *out, size_t size);
 
 void nw_nusound_cd_moved(void);
 

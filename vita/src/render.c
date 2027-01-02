@@ -1838,6 +1838,105 @@ static bool nv_particles_gpu(const NwCmd *c, const NvMaterial *m, const NwPtlLis
     return true;
 }
 
+static void nv_particles(const NwCmd *c);
+
+/* About how many times over these fill the screen; 0 for what nv_smoke cannot draw. */
+static float nv_particles_cover(const NwCmd *c)
+{
+    NvMaterial m = nv_material(c);
+    if (m.surf || c->ptllist >= nv.p->nptllists || c->first + c->count > nv.p->nptls || !c->count) {
+        return 0.0f;
+    }
+    NvState s[2];
+    if (nv_states(c, &m, nv_alpha_any, s) != 1 || !s[0].blend || s[0].twice || s[0].zwrite || s[0].stencil != NV_STENCIL_NONE ||
+        s[0].mode.as_colour || s[0].mode.op != NW_BLEND_ADD || (s[0].mode.dst != NW_BLEND_ONE && s[0].mode.dst != NW_BLEND_ONE_MINUS_SRC_ALPHA)) {
+        return 0.0f;
+    }
+    const NwPtlList *l = &nv.p->ptllists[c->ptllist];
+    NwVuObject obj;
+    nv_object(c, NW_VU_PTL, &obj);
+    const float *lv = obj.lv, sx = 1.0f / (8.0f * (float)nv.width), sy = 1.0f / (8.0f * (float)nv.height);
+    const uint32_t step = c->count >= 16 ? 4 : 1;
+    float cover = 0.0f;
+    for (uint32_t i = 0; i < c->count; i += step) {
+        const NwPtl *o = &nv.p->ptls[c->first + i];
+        const float t = l->head[3] - o->birth, k = o->rate * t;
+        if (!(t >= 0.0f && k <= 62.9f)) {
+            continue;
+        }
+        float at[3], tri[6];
+        at[0] = o->pos[0] + o->mom[0] * t;
+        at[1] = o->pos[1] + (o->mom[1] + l->head[1] * t) * t;
+        at[2] = o->pos[2] + o->mom[2] * t;
+        memcpy(tri, l->tri[(int)k & 63], sizeof(tri));
+        const float w = lv[3] * at[0] + lv[7] * at[1] + lv[11] * at[2] + lv[15];
+        if (w < 0.05f) {
+            continue;
+        }
+        const float x = lv[0] * at[0] + lv[4] * at[1] + lv[8] * at[2] + lv[12], y = lv[1] * at[0] + lv[5] * at[1] + lv[9] * at[2] + lv[13];
+        /* The corners around x, y, and how much of the box they make the screen cuts off. */
+        const float ax = tri[0] * sx, ay = -tri[1] * sy, bx = tri[4] * sx, by = -tri[5] * sy, dx = tri[2] * sx, dy = -tri[3] * sy;
+        const float x0 = x + SDL_min(ax, bx) + SDL_min(dx, 0.0f), x1 = x + SDL_max(ax, bx) + SDL_max(dx, 0.0f);
+        const float y0 = y + SDL_min(ay, by) + SDL_min(dy, 0.0f), y1 = y + SDL_max(ay, by) + SDL_max(dy, 0.0f);
+        const float in = SDL_max(SDL_min(x1, w) - SDL_max(x0, -w), 0.0f) * SDL_max(SDL_min(y1, w) - SDL_max(y0, -w), 0.0f);
+        const float box = (x1 - x0) * (y1 - y0), area = SDL_fabsf((bx - ax) * dy - (by - ay) * dx);
+        if (box > 0.0f) {
+            cover += in * (area / box) / (4.0f * w * w);
+        }
+    }
+    return cover * (float)step;
+}
+
+/* Smoke that fills the screen many times over is more than the GPU can blend in a frame: from this many times on it is drawn
+ * at half the size, a quarter of the points, and laid over the frame in one go. What is small stays sharp, in front of it. */
+#define NV_SMOKE 2.0f
+#define NV_SMOKE_EACH 0.1f
+#define NV_SMOKE_RUN 64
+
+static uint32_t nv_smoke(const NwPacket *p, uint32_t at)
+{
+    static uint32_t none; /* up to here it is not worth it */
+    static const NwPacket *of;
+    static uint32_t seq;
+    if (!nv_gpu_particles() || (of == p && seq == p->seq && at < none)) {
+        return 0;
+    }
+    float cover[NV_SMOKE_RUN], all = 0.0f;
+    uint32_t n = 0;
+    for (; n < NV_SMOKE_RUN && at + n < p->ncmds && p->cmds[at + n].op == NW_CMD_PARTICLES; n++) {
+        cover[n] = nv_particles_cover(&p->cmds[at + n]);
+        all += cover[n] >= NV_SMOKE_EACH ? cover[n] : 0.0f;
+    }
+    of = p;
+    seq = p->seq;
+    none = at + n;
+    NvVertex *v = all >= NV_SMOKE ? nv_gpu_verts(4) : NULL;
+    if (!v || !nv_gpu_half_begin()) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        if (cover[i] >= NV_SMOKE_EACH) {
+            nv_particles(&p->cmds[at + i]);
+        }
+    }
+    float top[2];
+    NvState s = { .tex = nv_gpu_half_end(top), .blend = true, .mode = { NW_BLEND_ADD, NW_BLEND_ONE, NW_BLEND_SRC_ALPHA, false },
+                  .zalways = true, .linear = true, .clamp_u = true, .clamp_v = true, .scissor = { 0, 0, NV_WIDTH - 1, NV_HEIGHT - 1 },
+                  .scale = { 1.0f, 1.0f, 1.0f, 1.0f } };
+    for (int k = 0; k < 4; k++) {
+        v[k] = (NvVertex){ { k & 1 ? 1.0f : -1.0f, k & 2 ? -1.0f : 1.0f, 0.0f, 1.0f }, { (float)(k & 1), top[k >> 1] }, { 255, 255, 255, 255 } };
+    }
+    nv_gpu_draw(&s, v, 4, NV_QUADS, 6);
+    nv.stats.draws++;
+    nv.stats.tris += 2;
+    for (uint32_t i = 0; i < n; i++) {
+        if (cover[i] < NV_SMOKE_EACH) {
+            nv_particles(&p->cmds[at + i]);
+        }
+    }
+    return n;
+}
+
 static void nv_particles(const NwCmd *c)
 {
     NvMaterial m = nv_material(c);
@@ -2207,9 +2306,15 @@ static void nv_run(const NwPacket *p)
         case NW_CMD_VERTS:
             nv_verts(c);
             break;
-        case NW_CMD_PARTICLES:
+        case NW_CMD_PARTICLES: {
+            const uint32_t run = nv_smoke(p, i);
+            if (run) {
+                i += run - 1;
+                break;
+            }
             nv_particles(c);
             break;
+        }
         default:
             break;
         }

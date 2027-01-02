@@ -59,7 +59,9 @@ static struct {
     int back, front, kept, show;
     bool scaled, drawn, ready, full;
     bool written; /* its own memory since the RSX last forgot what it had read of it */
-    NvTexture picture, copy;
+    NvTexture picture, copy, half;
+    uint32_t half_pitch, half_offset, half_depth; /* half_pitch 0: there is none */
+    bool halved;      /* it is what is drawn to */
 
     const rsxVertexProgram *vs[NV_VS_COUNT];
     const void *vs_code[NV_VS_COUNT];
@@ -269,8 +271,14 @@ bool nv_rsx_open(void)
             return nv_fail("gcmSetDisplayBuffer", err);
         }
     }
-    if (!nv_surface(g.pitch, NV_HEIGHT, tile, true, &g.depth)) {
+    if (!nv_surface(g.pitch, NV_HEIGHT, tile++, true, &g.depth)) {
         return false;
+    }
+    g.half_pitch = gcmGetTiledPitchSize(NV_WIDTH / 2 * 4);
+    if (!nv_surface(g.half_pitch, NV_HEIGHT / 2, tile++, false, &g.half_offset) ||
+        !nv_surface(g.half_pitch, NV_HEIGHT / 2, tile, true, &g.half_depth)) {
+        g.half_pitch = 0;
+        g.error[0] = 0;
     }
     g.kept = -1;
     g.front = NV_BUFFERS - 1;
@@ -708,6 +716,87 @@ static void nv_forget(void)
     rsxInvalidateTextureCache(g.ctx, GCM_INVALIDATE_TEXTURE);
 }
 
+static void nv_target(uint32_t colour, uint32_t depth, uint32_t pitch, uint16_t width, uint16_t height)
+{
+    gcmSurface s;
+    SDL_zero(s);
+    s.type = GCM_SURFACE_TYPE_LINEAR;
+    s.antiAlias = GCM_SURFACE_CENTER_1;
+    s.colorFormat = GCM_SURFACE_A8R8G8B8;
+    s.colorTarget = GCM_SURFACE_TARGET_0;
+    for (int i = 0; i < GCM_MAX_MRT_COUNT; i++) {
+        s.colorLocation[i] = GCM_LOCATION_RSX;
+        s.colorOffset[i] = i ? 0 : colour;
+        s.colorPitch[i] = i ? 64 : pitch;
+    }
+    s.depthFormat = GCM_SURFACE_ZETA_Z24S8;
+    s.depthLocation = GCM_LOCATION_RSX;
+    s.depthOffset = depth;
+    s.depthPitch = pitch;
+    s.width = width;
+    s.height = height;
+    rsxSetSurface(g.ctx, &s);
+    const float scale[4] = { width * 0.5f, height * -0.5f, 0.5f, 0.0f };
+    const float offset[4] = { width * 0.5f, height * 0.5f, 0.5f, 0.0f };
+    rsxSetViewport(g.ctx, 0, 0, width, height, 0.0f, 1.0f, scale, offset);
+    rsxSetViewportClip(g.ctx, 0, width, height);
+}
+
+bool nv_gpu_half_begin(void)
+{
+    if (!g.half_pitch) {
+        return false;
+    }
+    /* Every second point of the frame's depth, its 32 bits as they are. */
+    gcmTransferScale scale;
+    gcmTransferSurface to;
+    SDL_zero(scale);
+    SDL_zero(to);
+    scale.conversion = GCM_TRANSFER_CONVERSION_TRUNCATE;
+    scale.format = GCM_TRANSFER_SCALE_FORMAT_A8R8G8B8;
+    scale.operation = GCM_TRANSFER_OPERATION_SRCCOPY;
+    scale.clipW = scale.outW = NV_WIDTH / 2;
+    scale.clipH = scale.outH = NV_HEIGHT / 2;
+    scale.ratioX = scale.ratioY = rsxGetFixedSint32(2.0f);
+    scale.inW = NV_WIDTH;
+    scale.inH = NV_HEIGHT;
+    scale.pitch = (uint16_t)g.pitch;
+    scale.origin = GCM_TRANSFER_ORIGIN_CORNER;
+    scale.interp = GCM_TRANSFER_INTERPOLATOR_NEAREST;
+    scale.offset = g.depth;
+    to.format = GCM_TRANSFER_SURFACE_FORMAT_A8R8G8B8;
+    to.pitch = (uint16_t)g.half_pitch;
+    to.offset = g.half_depth;
+    rsxSetWaitForIdle(g.ctx);
+    rsxSetTransferScaleMode(g.ctx, GCM_TRANSFER_LOCAL_TO_LOCAL, GCM_TRANSFER_SURFACE);
+    rsxSetTransferScaleSurface(g.ctx, &scale, &to);
+    rsxSetWaitForIdle(g.ctx);
+
+    nv_target(g.half_offset, g.half_depth, g.half_pitch, NV_WIDTH / 2, NV_HEIGHT / 2);
+    rsxSetScissor(g.ctx, 0, 0, NV_WIDTH / 2, NV_HEIGHT / 2);
+    rsxSetColorMask(g.ctx, GCM_COLOR_MASK_R | GCM_COLOR_MASK_G | GCM_COLOR_MASK_B | GCM_COLOR_MASK_A);
+    rsxSetClearColor(g.ctx, 0xFF000000u);
+    rsxClearSurface(g.ctx, GCM_CLEAR_R | GCM_CLEAR_G | GCM_CLEAR_B | GCM_CLEAR_A);
+    g.now_mask = g.now_scissor[0] = g.now_blend = -1;
+    g.halved = true;
+    return true;
+}
+
+unsigned nv_gpu_half_end(float v[2])
+{
+    rsxSetWaitForIdle(g.ctx);
+    nv_target(g.offset[g.back], g.depth, g.pitch, NV_WIDTH, NV_HEIGHT);
+    nv_forget();
+    nv_picture_texture(&g.half, g.half_offset, g.half_pitch);
+    g.half.gcm.width = NV_WIDTH / 2;
+    g.half.gcm.height = NV_HEIGHT / 2;
+    g.now_mask = g.now_scissor[0] = g.now_blend = -1;
+    g.halved = false;
+    v[0] = 0.0f;
+    v[1] = 1.0f;
+    return nv_address(&g.half);
+}
+
 void nv_gpu_begin(void)
 {
     /* The memory of the frame drawn NV_FRAMES ago must be the RSX's no more. */
@@ -720,30 +809,8 @@ void nv_gpu_begin(void)
     g.used = 0;
     g.has_fog = false;
 
-    gcmSurface s;
-    SDL_zero(s);
-    s.type = GCM_SURFACE_TYPE_LINEAR;
-    s.antiAlias = GCM_SURFACE_CENTER_1;
-    s.colorFormat = GCM_SURFACE_A8R8G8B8;
-    s.colorTarget = GCM_SURFACE_TARGET_0;
-    for (int i = 0; i < GCM_MAX_MRT_COUNT; i++) {
-        s.colorLocation[i] = GCM_LOCATION_RSX;
-        s.colorOffset[i] = i ? 0 : g.offset[g.back];
-        s.colorPitch[i] = i ? 64 : g.pitch;
-    }
-    s.depthFormat = GCM_SURFACE_ZETA_Z24S8;
-    s.depthLocation = GCM_LOCATION_RSX;
-    s.depthOffset = g.depth;
-    s.depthPitch = g.pitch;
-    s.width = NV_WIDTH;
-    s.height = NV_HEIGHT;
-    rsxSetSurface(g.ctx, &s);
+    nv_target(g.offset[g.back], g.depth, g.pitch, NV_WIDTH, NV_HEIGHT);
     nv_forget();
-
-    static const float scale[4] = { NV_WIDTH * 0.5f, NV_HEIGHT * -0.5f, 0.5f, 0.0f };
-    static const float offset[4] = { NV_WIDTH * 0.5f, NV_HEIGHT * 0.5f, 0.5f, 0.0f };
-    rsxSetViewport(g.ctx, 0, 0, NV_WIDTH, NV_HEIGHT, 0.0f, 1.0f, scale, offset);
-    rsxSetViewportClip(g.ctx, 0, NV_WIDTH, NV_HEIGHT);
     rsxSetScissor(g.ctx, 0, 0, NV_WIDTH, NV_HEIGHT);
     rsxSetZMinMaxControl(g.ctx, GCM_TRUE, GCM_FALSE, GCM_FALSE);
     rsxSetCullFaceEnable(g.ctx, GCM_FALSE);
@@ -891,7 +958,8 @@ static void nv_state(const NvState *s, int vs)
             rsxSetBlendFunc(g.ctx, GCM_DST_COLOR, GCM_SRC_COLOR, GCM_ZERO, GCM_ONE);
         } else if (blend) {
             rsxSetBlendEquation(g.ctx, ops[s->mode.op], GCM_FUNC_ADD);
-            rsxSetBlendFunc(g.ctx, nv_factor(s->mode.src), nv_factor(s->mode.dst), GCM_ONE, GCM_ZERO);
+            rsxSetBlendFunc(g.ctx, nv_factor(s->mode.src), nv_factor(s->mode.dst), g.halved ? GCM_ZERO : GCM_ONE,
+                            g.halved ? nv_factor(s->mode.dst) : GCM_ZERO);
         }
     }
     const int mask = s->depth_only ? 0
@@ -912,8 +980,11 @@ static void nv_state(const NvState *s, int vs)
     }
     if (memcmp(g.now_scissor, s->scissor, sizeof(g.now_scissor)) != 0) {
         memcpy(g.now_scissor, s->scissor, sizeof(g.now_scissor));
-        rsxSetScissor(g.ctx, (uint16_t)s->scissor[0], (uint16_t)s->scissor[1], (uint16_t)SDL_max(s->scissor[2] - s->scissor[0] + 1, 0),
-                      (uint16_t)SDL_max(s->scissor[3] - s->scissor[1] + 1, 0));
+        int at[4] = { s->scissor[0], s->scissor[1], s->scissor[2] + 1, s->scissor[3] + 1 };
+        for (int i = 0; g.halved && i < 4; i++) {
+            at[i] = (at[i] + i / 2) / 2;
+        }
+        rsxSetScissor(g.ctx, (uint16_t)at[0], (uint16_t)at[1], (uint16_t)SDL_max(at[2] - at[0], 0), (uint16_t)SDL_max(at[3] - at[1], 0));
     }
 }
 

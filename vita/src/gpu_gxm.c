@@ -588,6 +588,17 @@ void nv_gpu_draw_shine(const NvState *s, const NvShine *l, const float lv[16], c
     (void)s, (void)l, (void)lv, (void)uvoff, (void)pos, (void)verts, (void)joints, (void)idx, (void)nidx;
 }
 
+bool nv_gpu_half_begin(void)
+{
+    return false;
+}
+
+unsigned nv_gpu_half_end(float v[2])
+{
+    (void)v;
+    return 0;
+}
+
 unsigned nv_gpu_keep(bool keep)
 {
     g.kept = -1;
