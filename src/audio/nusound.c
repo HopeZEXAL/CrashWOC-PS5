@@ -1,3 +1,4 @@
+#include "platform/log.h"
 #include "audio/nusound.h"
 
 #include <stdbool.h>
@@ -365,6 +366,8 @@ static uint32_t GetFXSPUAddress(int ID)
 }
 
 #ifdef __PS3__
+static SDL_Mutex *nw_irx_lock(void);
+
 /* For the log: the effects started since it was last asked, by their number, and how many of them were still heard when
  * another took their voice, or started without a volume or a sample. */
 #define NW_PLAYED 64
@@ -391,8 +394,69 @@ static int nw_irx_played_at(int id)
     return nw_played.n++;
 }
 
+/* The chime of a crystal or gem, which went missing now and then: what became of each. */
+#define NW_CHIME 0x1026
+static struct {
+    uint64_t at;
+    int channel[2], n, volume, next;
+    uint32_t from, blocks, sum, first_sum;
+} nw_chime;
+
+static void nw_irx_chime(int channel, int volume, uint32_t from)
+{
+    const uint64_t now = SDL_GetTicks();
+    if (nw_chime.n == 1 && now - nw_chime.at < 100) { /* the game plays it twice at a time */
+        nw_chime.channel[nw_chime.n++] = channel;
+        return;
+    }
+    nw_chime.at = now;
+    nw_chime.channel[0] = channel;
+    nw_chime.n = 1;
+    nw_chime.volume = volume;
+    nw_chime.next = 1;
+    nw_chime.from = from;
+    nw_chime.sum = 2166136261u;
+    nw_chime.blocks = 0;
+    const uint8_t *ram = nw_spu2_ram();
+    for (uint32_t a = from; a + 16 <= 2u << 20 && nw_chime.blocks < 4096; a += 16) {
+        for (int i = 0; i < 16; i++) {
+            nw_chime.sum = (nw_chime.sum ^ ram[a + i]) * 16777619u;
+        }
+        nw_chime.blocks++;
+        if (ram[a + 1] & 1) {
+            break;
+        }
+    }
+    nw_chime.first_sum = nw_chime.first_sum ? nw_chime.first_sum : nw_chime.sum;
+}
+
+void nw_nusound_chime(void)
+{
+    SDL_LockMutex(nw_irx_lock());
+    const int ms = (int)(SDL_GetTicks() - nw_chime.at);
+    if (nw_chime.next && ms >= nw_chime.next * 500) {
+        char line[200] = "";
+        for (int i = 0; i < nw_chime.n; i++) {
+            const uint16_t e = (uint16_t)((unsigned)nw_chime.channel[i] / 24 | (unsigned)nw_chime.channel[i] % 24 << 1);
+            char one[80];
+            SDL_snprintf(one, sizeof(one), " [voice %d: envelope %x volume %x %x pitch %x]", nw_chime.channel[i],
+                         nw_spu2_get_param(e | NW_SD_VP_ENVX), nw_spu2_get_param(e | NW_SD_VP_VOLL),
+                         nw_spu2_get_param(e | NW_SD_VP_VOLR), nw_spu2_get_param(e | NW_SD_VP_PITCH));
+            SDL_strlcat(line, one, sizeof(line));
+        }
+        nw_log_info(NW_LOG_GAME, "the crystal's chime after %d ms: asked at %x, sample at %x, %u blocks %08x%s,%s", ms, nw_chime.volume,
+                    (unsigned)nw_chime.from, (unsigned)nw_chime.blocks, (unsigned)nw_chime.sum,
+                    nw_chime.sum != nw_chime.first_sum ? " DAMAGED" : "", line);
+        nw_chime.next = nw_chime.next == 1 ? 2 : 0;
+    }
+    SDL_UnlockMutex(nw_irx_lock());
+}
+
 static void nw_irx_played(int id, int channel, int volume)
 {
+    if (id == NW_CHIME && channel >= 0 && channel < 48) {
+        nw_irx_chime(channel, volume, (uint32_t)GetFXSPUAddress(id));
+    }
     if (channel < 0 || channel >= 48) {
         return;
     }
@@ -1441,6 +1505,11 @@ int nw_nusound_held_ms(void)
 }
 
 #ifdef __PS3__
+static SDL_Mutex *nw_irx_lock(void)
+{
+    return nw_irx_thread.lock;
+}
+
 void nw_nusound_played(char *out, size_t size)
 {
     *out = 0;

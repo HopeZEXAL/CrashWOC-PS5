@@ -27,6 +27,8 @@ int nw_nusound_waited_us(void);
 int nw_nusound_held_ms(void);
 /* The effects started since the last call (PS3), for the log: number:times. */
 void nw_nusound_played(char *out, size_t size);
+/* Once a frame: logs what became of a crystal's or gem's chime (PS3). */
+void nw_nusound_chime(void);
 
 void nw_nusound_cd_moved(void);
 

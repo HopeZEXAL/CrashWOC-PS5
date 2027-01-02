@@ -52,6 +52,7 @@ void nw_screen_again(void); /* screen.c: the same text, so that the title goes o
 int nw_game_main(int argc, char **argv);
 extern int LANGUAGEOPTION;
 extern volatile int bgload_complete;
+extern uint16_t plr_items; /* src/game/game.c */
 extern int64_t frameout_count;
 extern int GlobalTimer; /* a gtimer_s, whose first member counts the game's steps */
 void BGLoadLevel(void);
@@ -543,6 +544,14 @@ int main(void)
         nw_vt_pad(&settings);
         nv_options_frame();
         bool drawn = nv_render_frame();
+        nw_nusound_chime();
+        static unsigned had;
+        if (plr_items != had) {
+            had = plr_items;
+            if (had) {
+                nw_log_info(NW_LOG_GAME, "picked up: crystal, gems and relics now %x", had);
+            }
+        }
         if (drawn && first) {
             first = false;
             nw_log_info(NW_LOG_GFX, "first frame drawn");
