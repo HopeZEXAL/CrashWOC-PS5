@@ -38,6 +38,7 @@ deletes them too.**
 ## Not there yet
 
 - Heat haze does not bend what is behind it
+- Buttons cannot be changed in the options
 - A slight slowdown with many explosions at once, such as the nitro crates at the end of Cortex Vortex
 
 ## Problems
