@@ -1,7 +1,7 @@
 <h1 align="center">CrashWOC: NuWorld Ports</h1>
 
 <p align="center">
-  <i>Crash Bandicoot: The Wrath of Cortex</i> (PS2), running natively on PS5, PS Vita/TV and Nintendo Switch
+  <i>Crash Bandicoot: The Wrath of Cortex</i> (PS2), running natively on PS5, PS3, PS Vita/TV and Nintendo Switch
 </p>
 
 <p align="center">
@@ -25,10 +25,11 @@ emulators: the game's own code, rebuilt from the decompilation, runs directly on
 | | Runs on | Download | Setup and controls |
 |---|---|---|---|
 | **CrashWOC-PS5** | Jailbroken PS5 with ShadowMountPlus | [Releases](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/releases/latest) | [PS5 guide](ps5/README.md) |
+| **CrashWOC-PS3** | PS3 with custom firmware or HEN | [Releases](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/releases?q=ps3) | [PS3 guide](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/blob/ps3/ps3/README.md) |
 | **CrashWOC-Vita** | PS Vita/TV with HENkaku or Ensō | [Releases](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/releases?q=vita) | [Vita guide](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/blob/vita/vita/README.md) |
 | **CrashWOC-Switch** | Nintendo Switch with Atmosphère | [Releases](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/releases?q=switch) | [Switch guide](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/blob/switch/switch/README.md) |
 
-The Switch version is an early build, so expect rough edges.
+The Switch and PS3 versions are early builds, so expect rough edges.
 
 For Windows, Linux, macOS and Android, use [NuWorld](https://github.com/denzi-gh/crashwoc-nuworld) itself.
 
@@ -37,8 +38,8 @@ For Windows, Linux, macOS and Android, use [NuWorld](https://github.com/denzi-gh
 It works the same way on every console:
 
 1. Install the download for your console.
-2. Put your disc image (`.iso`, or `.bin` with its `.cue`) in the game's `import` folder. Your console's guide says where
-   that is.
+2. Put your disc image (`.iso`, or `.bin` with its `.cue`) in the game's `import` folder, or on a USB drive for the PS3. Your
+   console's guide says where.
 3. Start the game. The first start checks the disc image and copies the game from it, about 450 MB. After that you can delete
    the disc image.
 
@@ -58,12 +59,12 @@ These discs work:
 The goal is the PS2 game as you remember it. Fixes for some of its bugs and a few extras, such as boss health bars, are on
 from the start. NuWorld's other additions, such as N. Hanced Movement, are switches in the options.
 
-The three versions share most of their code but don't always get new features at the same time. Each one's guide and release
+The four versions share most of their code but don't always get new features at the same time. Each one's guide and release
 notes say what it has.
 
 ## Problems
 
-Open an [issue](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/issues) and say which console you play on. Attach `nuworld.log` from the game's `crashwoc-nuworld` folder.
+Open an [issue](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/issues) and say which console you play on. Attach the game's log: `nuworld.log` from its `crashwoc-nuworld` folder, or `crashwoc-log.txt` from the USB drive on a PS3.
 
 ## Source code
 
@@ -72,6 +73,7 @@ Each version has its own branch, and its guide says how to build it:
 | Version | Branch | Its own code |
 |---|---|---|
 | PS5 | [`crashwoc-ps5`](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/tree/crashwoc-ps5) | [`ps5/`](ps5) |
+| PS3 | [`ps3`](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/tree/ps3) | [`ps3/`](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/tree/ps3/ps3) |
 | Vita | [`vita`](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/tree/vita) | [`vita/`](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/tree/vita/vita) |
 | Switch | [`switch`](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/tree/switch) | [`switch/`](https://github.com/HopeZEXAL/CrashWOC-NuWorld-Ports/tree/switch/switch) |
 
