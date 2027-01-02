@@ -477,9 +477,57 @@ static void nw_irx_played(int id, int channel, int volume)
 }
 #endif
 
+/* The game gives its effects voices 6 to 23 in turn, by a list of the free ones that is a frame or two old, and with none free
+ * whichever is next: where lasers hum (ten starts a second of 1.6 s each) a crystal's chime or the invisible crate's was cut
+ * short, or never heard. So the voice is chosen here, as the effect starts: a free one, else the oldest of what sounds most
+ * often at once. */
+#ifdef __PS3__
+#define NW_IRX_PICK
+#endif
+#ifdef NW_IRX_PICK
+#define NW_EFFECTS_FIRST 6
+#define NW_EFFECTS_END 24
+
+static int nw_irx_pick(int id, int channel)
+{
+    static struct {
+        int id;
+        uint32_t since;
+    } last[NW_EFFECTS_END];
+    static uint32_t starts;
+    if (channel < NW_EFFECTS_FIRST || channel >= NW_EFFECTS_END) {
+        return channel;
+    }
+    const int n = NW_EFFECTS_END - NW_EFFECTS_FIRST;
+    int best = -1, most = 0;
+    for (int i = 0; i < n && best < 0; i++) {
+        const int at = NW_EFFECTS_FIRST + (channel - NW_EFFECTS_FIRST + i) % n;
+        if (!nw_spu2_keyed(0, (unsigned)at) && nw_spu2_get_param(nw_irx_voice(at, NW_SD_VP_ENVX)) == 0) {
+            best = at;
+        }
+    }
+    for (int i = NW_EFFECTS_FIRST; i < NW_EFFECTS_END && !(best >= 0 && most == 0); i++) {
+        int same = 0;
+        for (int k = NW_EFFECTS_FIRST; k < NW_EFFECTS_END; k++) {
+            same += last[k].id == last[i].id;
+        }
+        if (best < 0 || same > most || (same == most && starts - last[i].since > starts - last[best].since)) {
+            best = i;
+            most = same;
+        }
+    }
+    last[best].id = id;
+    last[best].since = starts++;
+    return best;
+}
+#endif
+
 /* Keyed on even when the ID has no sample, from address -1. */
 static void PlayResidentSFX(int ID, int Channel, int VolL, int VolR, int Pitch, int AR)
 {
+#ifdef NW_IRX_PICK
+    Channel = nw_irx_pick(ID, Channel);
+#endif
 #ifdef __PS3__
     nw_irx_played(ID, Channel, (VolL | VolR) & 0x7FFF);
 #endif
